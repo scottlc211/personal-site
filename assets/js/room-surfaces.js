@@ -21,38 +21,61 @@ const canvasTexture = (width, height, paint, { color = true, repeat } = {}) => {
 };
 
 // 中性的灰度贴图允许同一块木材保留纹理并适配不同光线。
-const woodTexture = (floor) => canvasTexture(1024, 512, (ctx, w, h) => {
-  const random = seededRandom(floor ? 12 : 24);
-  const rows = floor ? 7 : 1;
-  const rowH = h / rows;
-  ctx.fillStyle = "#5b5145";
+const woodTexture = () => canvasTexture(1024, 512, (ctx, w, h) => {
+  const random = seededRandom(24);
+  ctx.fillStyle = "#e0e0e0";
   ctx.fillRect(0, 0, w, h);
-
-  for (let row = 0; row < rows; row++) {
-    const y = row * rowH;
-    const joints = floor ? [0, Math.round((0.19 + random() * 0.61) * w), w] : [0, w];
-    for (let j = 1; j < joints.length; j++) {
-      const base = Math.round(215 + random() * 31);
-      ctx.fillStyle = `rgb(${base}, ${base}, ${base})`;
-      ctx.fillRect(joints[j - 1], y + (floor ? 1.4 : 0), joints[j] - joints[j - 1] - (floor ? 1.1 : 0), rowH);
+  for (let line = 0; line < h * 1.5; line++) {
+    const baseline = 2 + random() * (h - 4);
+    const phase = random() * Math.PI * 2;
+    const bend = 0.3 + random() * 3.7;
+    ctx.strokeStyle = line % 3 === 0 ? "rgba(255,255,255,.17)" : `rgba(69,55,42,${0.05 + random() * 0.12})`;
+    ctx.lineWidth = 0.3 + random() * 0.9;
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 8) {
+      const wave = Math.sin(x / w * Math.PI * 4 + phase) + Math.sin(x / w * Math.PI * 10 + phase) * 0.35;
+      const py = baseline + bend * wave;
+      if (x === 0) ctx.moveTo(x, py); else ctx.lineTo(x, py);
     }
-
-    for (let line = 0; line < rowH * 1.5; line++) {
-      const baseline = y + 2 + random() * (rowH - 4);
-      const phase = random() * Math.PI * 2;
-      const bend = 0.3 + random() * (floor ? 1.7 : 3.7);
-      ctx.strokeStyle = line % 3 === 0 ? "rgba(255,255,255,.17)" : `rgba(69,55,42,${0.05 + random() * 0.12})`;
-      ctx.lineWidth = 0.3 + random() * 0.9;
-      ctx.beginPath();
-      for (let x = 0; x <= w; x += 8) {
-        const wave = Math.sin(x / w * Math.PI * 4 + phase) + Math.sin(x / w * Math.PI * 10 + phase) * 0.35;
-        const py = baseline + bend * wave;
-        if (x === 0) ctx.moveTo(x, py); else ctx.lineTo(x, py);
-      }
-      ctx.stroke();
-    }
+    ctx.stroke();
   }
-}, { repeat: floor ? [2.5, 5] : undefined });
+});
+
+const stoneTexture = (tile = false) => canvasTexture(512, 512, (ctx, w, h) => {
+  const random = seededRandom(241);
+  ctx.fillStyle = "#dedbd6";
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 110; i++) {
+    const x = random() * w, y = random() * h;
+    const radius = 10 + random() * 91;
+    const mineral = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    mineral.addColorStop(0, i % 4 ? "rgba(138,132,127,.10)" : "rgba(255,255,255,.29)");
+    mineral.addColorStop(1, "rgba(170,162,154,0)");
+    ctx.fillStyle = mineral;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  }
+  ctx.filter = "blur(0.8px)";
+  for (let i = 0; i < 21; i++) {
+    const start = -h / 3 + random() * h * 1.7;
+    const drift = 40 + random() * 110;
+    const curve = random() * 31;
+    ctx.lineWidth = 0.6 + random() * 3;
+    ctx.strokeStyle = i % 3 ? "rgba(112,106,100,.17)" : "rgba(255,255,255,.38)";
+    ctx.beginPath();
+    ctx.moveTo(0, start);
+    for (let x = 8; x <= w; x += 8) {
+      const t = x / w;
+      ctx.lineTo(x, start + drift * t + Math.sin(t * 9 + i) * curve + (random() - 0.5) * 6);
+    }
+    ctx.stroke();
+  }
+  ctx.filter = "none";
+  if (tile) {
+    ctx.strokeStyle = "rgba(95,87,81,.62)";
+    ctx.lineWidth = 2.8;
+    ctx.strokeRect(0, 0, w, h);
+  }
+}, { repeat: tile ? [8, 7] : undefined });
 
 const surfaceGrain = (weave) => canvasTexture(128, 128, (ctx, w, h) => {
   const random = seededRandom(44);
@@ -88,8 +111,9 @@ const rugTexture = () => canvasTexture(512, 384, (ctx, w, h) => {
 
 export const createRoomSurfaces = (anisotropy) => {
   const surfaces = {
-    floor: woodTexture(true),
-    wood: woodTexture(false),
+    floor: stoneTexture(true),
+    stone: stoneTexture(),
+    wood: woodTexture(),
     plaster: surfaceGrain(false),
     weave: surfaceGrain(true),
     rug: rugTexture(),

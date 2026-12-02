@@ -4,6 +4,8 @@
   const percent = loader.querySelector("[data-loader-percent]");
   const bar = loader.querySelector("[data-loader-bar]");
   const retry = loader.querySelector("[data-loader-retry]");
+  const enter = document.querySelector("[data-enter]");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let progress = 0;
 
   const showRecovery = (state, message) => {
@@ -30,9 +32,20 @@
     clearTimeout(watchdog);
     window.removeEventListener("room:loading", onProgress);
     const moveFocus = loader.contains(document.activeElement);
-    loader.classList.add("is-hidden");
+    const finishOpening = () => {
+      loader.classList.add("is-hidden");
+      enter.disabled = false;
+      if (moveFocus) enter.focus({ preventScroll: true });
+    };
     loader.inert = true;
-    if (moveFocus) document.querySelector("[data-enter]").focus({ preventScroll: true });
+    loader.classList.add("is-opening");
+    if (reducedMotion.matches) {
+      finishOpening();
+    } else {
+      // 淡入完成后再恢复界面控件与键盘焦点。
+      const opening = loader.getAnimations();
+      Promise.allSettled(opening.map((animation) => animation.finished)).then(finishOpening);
+    }
   };
   window.addEventListener("room:loading", onProgress);
 
