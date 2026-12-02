@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- 站点图标:深色圆角底 + 米色小屋 + 金色烟囱灯 -->
+  <rect width="64" height="64" rx="14" fill="#1c1813"/>
+  <path d="M32 13 L54 31 H47 V50 H37 V39 H27 V50 H17 V31 H10 Z" fill="#f6f1e7"/>
+  <rect x="42" y="17" width="5" height="9" rx="1" fill="#f6f1e7"/>
+  <circle cx="44.5" cy="14.5" r="3" fill="#d9994e"/>
+</svg>

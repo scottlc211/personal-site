@@ -247,6 +247,10 @@
   const modal = $("[data-modal]");
   const modalBody = $("[data-modal-body]");
   const openModal = (p) => {
+    const links = [
+      p.demo ? `<a class="button button-primary" href="${esc(p.demo)}" target="_blank" rel="noreferrer noopener">在线体验 →</a>` : "",
+      p.repo ? `<a class="button button-secondary" href="${esc(p.repo)}" target="_blank" rel="noreferrer noopener">源码仓库 →</a>` : "",
+    ].join("");
     modalBody.innerHTML = `
       <h3>${esc(p.title)}</h3>
       <p class="project-card__desc">${esc(p.desc)}</p>
@@ -254,7 +258,8 @@
       ${(p.detail || "尚未填写详细介绍。")
         .split(/\n\n+/)
         .map((para) => `<p>${esc(para)}</p>`)
-        .join("")}`;
+        .join("")}
+      ${links ? `<div class="project-modal__links">${links}</div>` : ""}`;
     modal.hidden = false;
     document.body.style.overflow = "hidden";
   };
@@ -262,12 +267,79 @@
     modal.hidden = true;
     document.body.style.overflow = "";
   };
+
+  /* ---------- 摄影灯箱 ---------- */
+  const lightbox = $("[data-lightbox]");
+  const lightboxBody = $("[data-lightbox-body]");
+  const lightboxCaption = $("[data-lightbox-caption]");
+  const photoItems = D.photography.items;
+  let lightboxIndex = 0;
+  const renderLightbox = () => {
+    const p = photoItems[lightboxIndex];
+    lightboxBody.innerHTML = p.src
+      ? `<img src="${esc(p.src)}" alt="${esc(p.title)}的摄影作品原图">`
+      : `<span class="photo-ph photo-ph--lightbox" style="background:linear-gradient(160deg, ${esc(p.tone)} 0%, ${esc(p.tone)}aa 55%, #3a3229 140%)"></span>`;
+    lightboxCaption.innerHTML =
+      `<strong>${esc(p.title)}</strong>` +
+      `<span>${pad2(lightboxIndex)} / ${String(photoItems.length).padStart(2, "0")}</span>`;
+  };
+  const openLightbox = (i) => {
+    lightboxIndex = i;
+    renderLightbox();
+    lightbox.hidden = false;
+    document.body.style.overflow = "hidden";
+  };
+  const closeLightbox = () => {
+    lightbox.hidden = true;
+    document.body.style.overflow = "";
+  };
+  const stepLightbox = (dir) => {
+    lightboxIndex = (lightboxIndex + dir + photoItems.length) % photoItems.length;
+    renderLightbox();
+  };
+
+  /* ---------- 深浅色主题 ----------
+   * 首帧主题由 site.html 头部内联脚本先行设置(localStorage > 系统偏好),
+   * 这里负责按钮切换与 3D 房间的 postMessage 联动 */
+  const themeToggle = $("[data-theme-toggle]");
+  const applyTheme = (t, persist) => {
+    document.documentElement.dataset.theme = t;
+    if (themeToggle) {
+      themeToggle.textContent = t === "dark" ? "☀" : "☾";
+      themeToggle.setAttribute("aria-label", t === "dark" ? "切换到浅色模式" : "切换到深色模式");
+    }
+    if (persist) {
+      try { localStorage.setItem("site-theme", t); } catch { /* ignore */ }
+    }
+  };
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light", false);
+  themeToggle?.addEventListener("click", () =>
+    applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true)
+  );
+  addEventListener("message", (e) => {
+    const d = e.data;
+    if (d && d.type === "room-theme" && (d.theme === "dark" || d.theme === "light"))
+      applyTheme(d.theme, false);
+  });
+
+  /* ---------- 全局点击 / 键盘 ---------- */
   document.addEventListener("click", (e) => {
     const card = e.target.closest("[data-project]");
     if (card) openModal(D.projects.items[Number(card.dataset.project)]);
     if (e.target.closest("[data-modal-close]")) closeModal();
+    const photoBtn = e.target.closest("[data-photo]");
+    if (photoBtn) openLightbox(Number(photoBtn.dataset.photo));
+    if (e.target.closest("[data-lightbox-close]")) closeLightbox();
+    if (e.target.closest("[data-lightbox-prev]")) stepLightbox(-1);
+    if (e.target.closest("[data-lightbox-next]")) stepLightbox(1);
   });
   document.addEventListener("keydown", (e) => {
+    if (!lightbox.hidden) {
+      if (e.key === "Escape") closeLightbox();
+      else if (e.key === "ArrowLeft") stepLightbox(-1);
+      else if (e.key === "ArrowRight") stepLightbox(1);
+      return;
+    }
     if (e.key === "Escape" && !modal.hidden) closeModal();
   });
 })();

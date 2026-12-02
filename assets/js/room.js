@@ -1,12 +1,14 @@
 /* ============================================================
    3D 卧室场景
-   - Three.js WebGL 渲染房间与家具(低多边形卡通风)
+   - Three.js WebGL 渲染房间、家具与昼夜光照
    - CSS3DRenderer 将 iframe(site.html)对齐到显示器屏幕
    - 「进入屏幕」:相机推进 → 全屏接管 iframe
    ============================================================ */
 import * as THREE from "three";
 import { CSS3DObject, CSS3DRenderer } from "three/addons/renderers/CSS3DRenderer.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { createContactShade, createRoomSurfaces, createWindowView } from "./room-surfaces.js";
 
 /* ---------- 常量 ---------- */
 // 显示器屏幕可视区(世界单位)与 portal 像素尺寸
@@ -14,45 +16,41 @@ const SCREEN_W = 1.68;
 const SCREEN_H = 0.99;
 const SCREEN_CENTER = new THREE.Vector3(0, 1.87, 0.075);
 const PORTAL_PX_W = 1280;
+const DESK_SURFACE = 1.155;
+const CABINET_TOP = 1.24;
 
-const CAM_HOME_POS = new THREE.Vector3(-2.75, 3.3, 5.9);
-const CAM_HOME_TARGET = new THREE.Vector3(0.45, 0.95, -0.35);
+const CAM_HOME_POS = new THREE.Vector3(-2.45, 3.12, 7.15);
+const CAM_HOME_TARGET = new THREE.Vector3(0.29, 1.24, -0.22);
+const homeFov = (aspect) => THREE.MathUtils.lerp(65, 50, THREE.MathUtils.smoothstep(aspect, 0.74, 1.45));
 
 /* ---------- 主题配色 ---------- */
+const FINISHES = {
+  floor: 0xc3a384, wall: 0xdcd8ce, wallSide: 0xbebbb2, trim: 0xe2ded2,
+  desk: 0xc7a381, deskDark: 0x333838,
+  chair: 0x5a6260, chairSeat: 0x657369, chairBase: 0x373e3e,
+  dark: 0x292e2e, screenBezel: 0x232828,
+  keyboard: 0x53605a, keycap: 0xd6cfc1,
+  bookA: 0x8b5344, bookB: 0x515f56, bookC: 0xb1a282,
+  cup: 0x667d80, straw: 0xefede5,
+  pot: 0x9a7662, soil: 0x4b3b30, leaf: 0x647556, stem: 0x485940,
+  nsBody: 0x25292b, nsLeft: 0x477979, nsRight: 0xa95645,
+  bin: 0xa6a69a, note: 0xe8e1d1,
+  rug: 0xd6d1c5, shelf: 0xb69474, pegboard: 0x7b8178,
+  drawer: 0x99795f, drawerDark: 0x483d35,
+  sofa: 0x9daca0, cushion: 0xc5ba9f,
+  lampBase: 0x6f5c4a, lampShade: 0xffdfb1,
+};
+
 const THEMES = {
   classic: {
     label: "Classic",
-    floor: 0xb08050, wall: 0xf0e4cf, wallSide: 0xeaddc5, window: 0xfdf7e7,
-    desk: 0xd9994e, deskDark: 0xc07f38,
-    chair: 0x33313a, chairSeat: 0x66744e, chairBase: 0x4a4848,
-    dark: 0x232120, screenBezel: 0x1b1a18,
-    keyboard: 0x7d925c, keycap: 0xeae4d0,
-    bookA: 0xc8563e, bookB: 0x4a7a68, bookC: 0xdcb04a,
-    cup: 0x6fc2e0, straw: 0xf2f2f2,
-    pot: 0xb56a3f, soil: 0x5d4530, leaf: 0x6a9a5b, stem: 0x577a44,
-    nsBody: 0x2b2b2e, nsLeft: 0x40a8d8, nsRight: 0xe8635a,
-    bin: 0xf5f1e8, note: 0xfff9e8,
-    rug: 0xeae2d0, shelf: 0xc79157, pegboard: 0xf8f5ec,
-    drawer: 0x8c5232, drawerDark: 0x74422a, sofa: 0x74804e,
-    lampBase: 0x6b4a33, lampShade: 0xffe9bb, windowFrame: 0xf6f2e7, daylight: 0xfff3d6,
-    hemi: 1.05, dir: 1.9, lamp: 0.45, sunSpot: true, bg: "#f1e6d2",
+    hemi: 1.77, sky: 0xf8f9ff, sun: 1.92, sunColor: 0xffefd7,
+    fill: 0.66, lamp: 0.45, deskLight: 0.25, shadeGlow: 0.08, exposure: 1.09,
   },
   dark: {
     label: "Dark",
-    floor: 0x453830, wall: 0x35323f, wallSide: 0x302d3a, window: 0x8d86c9,
-    desk: 0x9a6b38, deskDark: 0x845a2c,
-    chair: 0x2a2830, chairSeat: 0x4a5440, chairBase: 0x3c3a40,
-    dark: 0x1a191e, screenBezel: 0x141318,
-    keyboard: 0x5c7050, keycap: 0xc9c4b4,
-    bookA: 0xa8462e, bookB: 0x3a6a58, bookC: 0xbc9038,
-    cup: 0x4f9ec0, straw: 0xd8d8d8,
-    pot: 0x95562f, soil: 0x4d3826, leaf: 0x527a48, stem: 0x476438,
-    nsBody: 0x232328, nsLeft: 0x3690c0, nsRight: 0xd05048,
-    bin: 0xb5b1ac, note: 0xd8d2be,
-    rug: 0x565064, shelf: 0x8a6038, pegboard: 0x4e4a58,
-    drawer: 0x64381f, drawerDark: 0x502c18, sofa: 0x4d5638,
-    lampBase: 0x4c3524, lampShade: 0xffd894, windowFrame: 0x3c3946, daylight: 0x8d86c9,
-    hemi: 0.4, dir: 0.55, lamp: 1.7, sunSpot: false, bg: "#23222b",
+    hemi: 0.57, sky: 0xa5bce5, sun: 0.34, sunColor: 0xb8cef2,
+    fill: 0.27, lamp: 8.5, deskLight: 8, shadeGlow: 1.15, exposure: 1.0,
   },
 };
 
@@ -60,13 +58,37 @@ let themeName = "classic";
 
 /* ---------- DOM ---------- */
 const container = document.getElementById("room-scene");
-const loaderEl = document.querySelector("[data-loader]");
 const statusEl = document.querySelector("[data-status]");
 const enterBtn = document.querySelector("[data-enter]");
 const backBtn = document.querySelector("[data-back]");
 const styleBtn = document.querySelector("[data-style-toggle]");
 const portalEl = document.querySelector("[data-portal]");
 const iframeEl = portalEl.querySelector("iframe");
+const tooltipEl = document.querySelector("[data-tooltip]");
+const posterViewerEl = document.querySelector("[data-poster-viewer]");
+const posterViewerImg = posterViewerEl.querySelector(".poster-viewer__img");
+
+const reportLoading = (progress, message) => {
+  window.dispatchEvent(new CustomEvent("room:loading", { detail: { progress, message } }));
+};
+reportLoading(15, "正在构建房间与光线…");
+
+// 音乐不参与首屏进度，海报与 glTF 模型加载失败时也可以进入小屋。
+const visualAssets = new THREE.LoadingManager();
+let visualAssetsQueued = false;
+visualAssets.onStart = () => { visualAssetsQueued = true; };
+visualAssets.onProgress = (_url, loaded, total) => {
+  reportLoading(30 + Math.round(48 * loaded / total), "正在布置家具与装饰…");
+};
+
+// 系统「减少动画」偏好:关闭鼠标视差、加速相机过渡、跳过悬停缩放
+const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// 房间内可交互物件登记表(唱片机/台灯/海报),由 pickInteractive 统一拾取
+const interactives = [];
+let lampGroup = null;       // 台灯:点击开关灯(= 切换 Classic/Dark 主题)
+let posterMesh = null;      // 墙上海报:点击看大图
+let posterSrc = null;       // () => 当前海报可展示的图片地址
 
 /* 状态提示条:显示一段文字,片刻后自动淡出 */
 let statusTimer;
@@ -79,8 +101,9 @@ const flashStatus = (text, duration = 2600) => {
 
 /* ---------- 渲染器 ---------- */
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 0.1, 80);
+const camera = new THREE.PerspectiveCamera(homeFov(innerWidth / innerHeight), innerWidth / innerHeight, 0.08, 36);
 camera.position.copy(CAM_HOME_POS);
+let needsRender = true;
 
 const cssRenderer = new CSS3DRenderer();
 cssRenderer.setSize(innerWidth, innerHeight);
@@ -89,236 +112,178 @@ cssRenderer.domElement.style.zIndex = "1";
 container.appendChild(cssRenderer.domElement);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
+const resizeWebGL = () => {
+  // 限制高分屏的总渲染像素，避免 PBR 材质拖慢相机过渡。
+  const pixelBudget = 2_300_000;
+  const scale = Math.sqrt(pixelBudget / (innerWidth * innerHeight));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75, scale));
+  renderer.setSize(innerWidth, innerHeight);
+};
+resizeWebGL();
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+// 房间大部分模型不移动，视差与相机推进时复用阴影贴图。
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
 renderer.domElement.style.position = "absolute";
 renderer.domElement.style.inset = "0";
 renderer.domElement.style.zIndex = "2";
 renderer.domElement.style.pointerEvents = "none";
 container.appendChild(renderer.domElement);
 
-/* ---------- 材质工厂(支持主题切换) ---------- */
-const gradientMap = (() => {
-  const steps = 4;
-  const data = new Uint8Array(steps);
-  for (let i = 0; i < steps; i++) data[i] = Math.round(150 + (i / (steps - 1)) * 105);
-  const tex = new THREE.DataTexture(data, steps, 1, THREE.RedFormat);
-  tex.minFilter = tex.magFilter = THREE.NearestFilter;
-  tex.needsUpdate = true;
-  return tex;
-})();
-
-const themedMats = [];
-let sunSpotMesh = null;   // 地板阳光光斑(Dark 主题隐藏)
-const mat = (key, extra = {}) => {
-  const m = new THREE.MeshToonMaterial({ color: THEMES[themeName][key], gradientMap, ...extra });
-  themedMats.push({ m, key });
-  return m;
-};
-const basicMat = (key, extra = {}) => {
-  const m = new THREE.MeshBasicMaterial({ color: THEMES[themeName][key], ...extra });
-  themedMats.push({ m, key });
-  return m;
-};
+/* ---------- PBR 材质 ---------- */
+const surfaces = createRoomSurfaces(Math.min(renderer.capabilities.getMaxAnisotropy(), 8));
+const mat = (key, extra = {}) => new THREE.MeshStandardMaterial({
+  color: FINISHES[key], roughness: 0.75, ...extra,
+});
+const timber = (key) => mat(key, { map: surfaces.wood, roughness: 0.58 });
+const textile = (key) => mat(key, { bumpMap: surfaces.weave, bumpScale: 0.013, roughness: 0.98 });
+const plaster = (key) => mat(key, { bumpMap: surfaces.plaster, bumpScale: 0.014, roughness: 0.98 });
+const metal = (key) => mat(key, { metalness: 0.35, roughness: 0.43 });
 
 const M = {
-  floor: mat("floor"),
-  wall: mat("wall"),
-  wallSide: mat("wallSide"),
-  window: basicMat("window", { transparent: true, opacity: 0.85 }),
-  desk: mat("desk"),
-  deskDark: mat("deskDark"),
-  chair: mat("chair"),
-  chairSeat: mat("chairSeat"),
-  chairBase: mat("chairBase"),
-  dark: mat("dark"),
-  screenBezel: mat("screenBezel"),
-  keyboard: mat("keyboard"),
-  keycap: mat("keycap"),
-  bookA: mat("bookA"),
-  bookB: mat("bookB"),
-  bookC: mat("bookC"),
-  cup: mat("cup", { transparent: true, opacity: 0.82 }),
-  straw: mat("straw"),
-  pot: mat("pot"),
-  soil: mat("soil"),
-  leaf: mat("leaf"),
-  stem: mat("stem"),
-  nsBody: mat("nsBody"),
-  nsLeft: mat("nsLeft"),
-  nsRight: mat("nsRight"),
-  bin: mat("bin", { side: THREE.DoubleSide }),
-  note: mat("note"),
-  rug: mat("rug"),
-  shelf: mat("shelf"),
-  pegboard: mat("pegboard"),
-  drawer: mat("drawer"),
-  drawerDark: mat("drawerDark"),
-  sofa: mat("sofa"),
-  lampBase: mat("lampBase"),
-  lampShade: basicMat("lampShade"),
-  windowFrame: mat("windowFrame"),
-  daylight: basicMat("daylight", { transparent: true, opacity: 0.9 }),
+  floor: mat("floor", { map: surfaces.floor, bumpMap: surfaces.floor, bumpScale: 0.009, roughness: 0.68 }),
+  wall: plaster("wall"), wallSide: plaster("wallSide"), trim: mat("trim"),
+  desk: timber("desk"), deskDark: metal("deskDark"),
+  chair: textile("chair"), chairSeat: textile("chairSeat"), chairBase: metal("chairBase"),
+  dark: mat("dark", { roughness: 0.46 }), screenBezel: metal("screenBezel"),
+  keyboard: mat("keyboard"), keycap: mat("keycap"),
+  bookA: mat("bookA"), bookB: mat("bookB"), bookC: mat("bookC"),
+  cup: mat("cup", { roughness: 0.3 }), straw: mat("straw"),
+  pot: mat("pot", { roughness: 0.83 }), soil: mat("soil"),
+  leaf: mat("leaf", { roughness: 0.62 }), stem: mat("stem"),
+  nsBody: mat("nsBody"), nsLeft: mat("nsLeft"), nsRight: mat("nsRight"),
+  bin: mat("bin", { side: THREE.DoubleSide }), note: mat("note"),
+  rug: textile("rug"), shelf: timber("shelf"), pegboard: plaster("pegboard"),
+  drawer: timber("drawer"), drawerDark: mat("drawerDark"),
+  sofa: textile("sofa"), cushion: textile("cushion"),
+  lampBase: metal("lampBase"),
+  lampShade: mat("lampShade", { emissive: 0xffaa5f, side: THREE.DoubleSide }),
 };
 
 /* ---------- 灯光 ---------- */
-const hemi = new THREE.HemisphereLight(0xfff2dc, 0xb99f7e, THEMES[themeName].hemi);
-scene.add(hemi);
+const hemi = new THREE.HemisphereLight(0xf4f8ff, 0x928575);
+const sun = new THREE.DirectionalLight(0xffedd4);
+sun.position.set(-7, 4.6, 1.65);
+sun.target.position.set(0.55, 0.65, 0.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -5.8, right: 5.8, top: 5, bottom: -5, near: 0.5, far: 21 });
+sun.shadow.bias = -0.00015;
+sun.shadow.normalBias = 0.022;
+sun.shadow.radius = 3;
 
-const dirLight = new THREE.DirectionalLight(0xffd9a0, THEMES[themeName].dir);
-dirLight.position.set(-5.5, 5.5, 3);
-dirLight.castShadow = true;
-dirLight.shadow.mapSize.set(2048, 2048);
-dirLight.shadow.camera.left = -7;
-dirLight.shadow.camera.right = 7;
-dirLight.shadow.camera.top = 8;
-dirLight.shadow.camera.bottom = -5;
-dirLight.shadow.bias = -0.0004;
-scene.add(dirLight);
-
-// 五斗柜上的台灯(暖光,Dark 主题下更亮)
-const lampLight = new THREE.PointLight(0xffb46a, THEMES[themeName].lamp, 7, 1.8);
-lampLight.position.set(3.85, 1.75, 0.65);
-scene.add(lampLight);
+const fill = new THREE.DirectionalLight(0xdedfff);
+fill.position.set(2.5, 4.5, 5);
+const lampLight = new THREE.PointLight(0xffb270, 1, 5.5);
+lampLight.position.set(3.96, 1.76, 1.07);
+const deskLight = new THREE.SpotLight(0xffc796, 1, 4, Math.PI / 3, 0.8);
+deskLight.position.set(0, 2.40, 0.132);
+deskLight.target.position.set(0, DESK_SURFACE, 0.53);
+const deskDiffuser = new THREE.MeshStandardMaterial({
+  color: 0xb9b5aa, emissive: 0xffc68d, roughness: 0.57,
+});
+scene.add(hemi, sun, sun.target, fill, lampLight, deskLight);
+scene.add(deskLight.target);
 
 /* ---------- 几何工具 ---------- */
-const box = (material, [x, y, z], [w, h, d], { shadow = true, ry = 0 } = {}) => {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-  m.position.set(x, y, z);
-  m.rotation.y = ry;
-  m.castShadow = shadow;
-  m.receiveShadow = true;
-  scene.add(m);
-  return m;
+const meshAt = (parent, geometry, material, position, shadow = true) => {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.fromArray(position);
+  mesh.castShadow = shadow;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
 };
-const cyl = (material, [x, y, z], [rt, rb, h, seg = 20], { shadow = true, open = false } = {}) => {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg, 1, open), material);
-  m.position.set(x, y, z);
-  m.castShadow = shadow;
-  m.receiveShadow = true;
-  scene.add(m);
-  return m;
+const box = (material, position, [w, h, d], { shadow = true, ry = 0, radius = 0, parent = scene } = {}) => {
+  const geometry = radius > 0
+    ? new RoundedBoxGeometry(w, h, d, 2, Math.min(radius, w / 2, h / 2, d / 2))
+    : new THREE.BoxGeometry(w, h, d);
+  const mesh = meshAt(parent, geometry, material, position, shadow);
+  mesh.rotation.y = ry;
+  return mesh;
+};
+const cyl = (material, position, [rt, rb, h, seg = 24], { shadow = true, open = false, parent = scene } = {}) =>
+  meshAt(parent, new THREE.CylinderGeometry(rt, rb, h, seg, 1, open), material, position, shadow);
+
+// 补足窗光阴影照不到的接触区域，比如柜脚下和墙根。
+const shadeMaterial = new THREE.MeshBasicMaterial({
+  map: createContactShade(), transparent: true, depthWrite: false, opacity: 0.68,
+});
+const contactShade = (x, z, width, depth, y = 0.005) => {
+  const mesh = meshAt(scene, new THREE.PlaneGeometry(width, depth), shadeMaterial, [x, y, z], false);
+  mesh.rotation.x = -Math.PI / 2;
 };
 
-/* ---------- 房间 ---------- */
+/* ---------- 房间与窗户 ---------- */
+const windowViews = { classic: createWindowView(false), dark: createWindowView(true) };
+const windowView = new THREE.MeshBasicMaterial({ map: windowViews.classic, toneMapped: false });
 {
-  // 程序木纹:浅灰底 + 板缝,由材质 color 上色,主题切换仍生效
-  const woodCv = document.createElement("canvas");
-  woodCv.width = 256; woodCv.height = 256;
-  const wctx = woodCv.getContext("2d");
-  wctx.fillStyle = "#d8d2c8";
-  wctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 4; i++) {
-    const y = i * 64;
-    wctx.fillStyle = i % 2 ? "#cfc8bc" : "#d4cdc2";
-    wctx.fillRect(0, y, 256, 64);
-    wctx.fillStyle = "rgba(90, 70, 50, 0.35)";
-    wctx.fillRect(0, y, 256, 3);
-    wctx.fillRect(((i * 96) + 40) % 256, y, 3, 64);   // 错缝
-    wctx.fillStyle = "rgba(120, 95, 65, 0.12)";
-    for (let s = 0; s < 5; s++) wctx.fillRect(0, y + 12 + s * 11, 256, 2);
-  }
-  const woodTex = new THREE.CanvasTexture(woodCv);
-  woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
-  woodTex.repeat.set(6, 6);
-  woodTex.colorSpace = THREE.SRGBColorSpace;
-  M.floor.map = woodTex;
-
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 26), M.floor);
+  const floor = meshAt(scene, new THREE.PlaneGeometry(9.3, 12), M.floor, [0.5, 0, 4.76], false);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(2, 0, 6);
-  floor.receiveShadow = true;
-  scene.add(floor);
+  const ceiling = meshAt(scene, new THREE.PlaneGeometry(8.6, 12), M.wall, [0.5, 4.98, 4.76], false);
+  ceiling.rotation.x = Math.PI / 2;
+  box(M.wall, [0.49, 2.5, -1.24], [8.62, 5, 0.18], { shadow: false });
+  box(M.wallSide, [4.79, 2.5, 4.75], [0.18, 5, 12], { shadow: false });
 
-  const wallBack = new THREE.Mesh(new THREE.PlaneGeometry(30, 10), M.wall);
-  wallBack.position.set(2, 5, -1.15);
-  wallBack.receiveShadow = true;
-  scene.add(wallBack);
+  // 左墙四段围合出真实窗洞，窗光可以穿过开口产生窗框投影。
+  const left = -3.78;
+  const windowZ = 1.26, windowY = 2.46, width = 2.95, height = 2.72;
+  const minZ = windowZ - width / 2, maxZ = windowZ + width / 2;
+  const minY = windowY - height / 2, maxY = windowY + height / 2;
+  box(M.wallSide, [left, 2.5, (-1.23 + minZ) / 2], [0.18, 5, minZ + 1.23]);
+  box(M.wallSide, [left, 2.5, (10.75 + maxZ) / 2], [0.18, 5, 10.75 - maxZ]);
+  box(M.wallSide, [left, minY / 2, windowZ], [0.18, minY, width]);
+  box(M.wallSide, [left, (maxY + 5) / 2, windowZ], [0.18, 5 - maxY, width]);
 
-  const wallLeft = new THREE.Mesh(new THREE.PlaneGeometry(26, 10), M.wallSide);
-  wallLeft.rotation.y = Math.PI / 2;
-  wallLeft.position.set(-3.7, 5, 6);
-  wallLeft.receiveShadow = true;
-  scene.add(wallLeft);
-
-  const wallRight = new THREE.Mesh(new THREE.PlaneGeometry(26, 10), M.wallSide);
-  wallRight.rotation.y = -Math.PI / 2;
-  wallRight.position.set(4.7, 5, 6);
-  wallRight.receiveShadow = true;
-  scene.add(wallRight);
-
-  // 踢脚线
-  box(M.wallSide, [2, 0.09, -1.13], [30, 0.18, 0.04], { shadow: false });
-  box(M.wall, [-3.68, 0.09, 6], [0.04, 0.18, 26], { shadow: false });
-  box(M.wall, [4.68, 0.09, 6], [0.04, 0.18, 26], { shadow: false });
-
-  // 左墙窗户:白框 + 百叶 + 亮面
-  const wg = new THREE.Group();
-  wg.position.set(-3.66, 2.5, 1.1);
-  wg.rotation.y = Math.PI / 2;
-  const frameW = 2.1, frameH = 2.5;
-  const addToGroup = (mesh) => { mesh.castShadow = false; wg.add(mesh); return mesh; };
-  const fMat = M.windowFrame;
-  [[0, frameH / 2 - 0.045, frameW, 0.09], [0, -frameH / 2 + 0.045, frameW, 0.09]].forEach(([x, y, w, h]) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), fMat); m.position.set(x, y, 0); addToGroup(m);
-  });
-  [[-frameW / 2 + 0.045], [frameW / 2 - 0.045]].forEach(([x]) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, frameH, 0.08), fMat); m.position.set(x, 0, 0); addToGroup(m);
-  });
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(frameW - 0.16, frameH - 0.16), M.daylight);
-  glow.position.z = -0.01;
-  addToGroup(glow);
-  for (let i = 0; i < 9; i++) {                                   // 百叶
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(frameW - 0.2, 0.055, 0.02), fMat);
-    blade.position.set(0, frameH / 2 - 0.3 - i * 0.16, 0.03);
-    addToGroup(blade);
+  box(M.trim, [0.5, 0.071, -1.12], [8.38, 0.14, 0.055], { shadow: false, radius: 0.009 });
+  for (const x of [-3.66, 4.67]) {
+    box(M.trim, [x, 0.071, 4.8], [0.055, 0.14, 11.8], { shadow: false, radius: 0.009 });
   }
-  scene.add(wg);
 
-  // 地板阳光光斑(百叶条纹感,仅 Classic 显示)
-  const spotCv = document.createElement("canvas");
-  spotCv.width = 256; spotCv.height = 256;
-  const sctx = spotCv.getContext("2d");
-  sctx.clearRect(0, 0, 256, 256);
-  for (let i = 0; i < 7; i++) {
-    sctx.fillStyle = "rgba(255, 236, 190, 0.85)";
-    sctx.fillRect(0, i * 38, 256, 22);
+  const windowFrame = new THREE.Group();
+  windowFrame.position.set(-3.7, windowY, windowZ);
+  windowFrame.rotation.y = Math.PI / 2;
+  scene.add(windowFrame);
+  const frame = (material, pos, size) => box(material, pos, size, { parent: windowFrame, radius: 0.014 });
+  frame(M.shelf, [0, -height / 2, 0.04], [width + 0.2, 0.075, 0.36]);
+  for (const x of [-width / 2, width / 2]) frame(M.trim, [x, 0, -0.02], [0.17, height + 0.12, 0.20]);
+  frame(M.trim, [0, height / 2, -0.02], [width, 0.15, 0.20]);
+  for (const x of [-width / 2 + 0.095, 0, width / 2 - 0.095]) {
+    frame(M.screenBezel, [x, 0, -0.075], [0.058, height - 0.12, 0.105]);
   }
-  const spotTex = new THREE.CanvasTexture(spotCv);
-  const sunSpot = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.9, 2.1),
-    new THREE.MeshBasicMaterial({ map: spotTex, transparent: true, opacity: 0.5, depthWrite: false })
-  );
-  sunSpot.rotation.x = -Math.PI / 2;
-  sunSpot.rotation.z = 0.5;
-  sunSpot.position.set(-1.95, 0.032, 2.15);
-  scene.add(sunSpot);
-  sunSpotMesh = sunSpot;
+  for (const y of [-height / 2 + 0.065, height / 2 - 0.065, -0.58]) {
+    frame(M.screenBezel, [0, y, -0.075], [width - 0.15, 0.054, 0.105]);
+  }
+  const view = meshAt(windowFrame, new THREE.PlaneGeometry(4.9, 3.45), windowView, [0.3, 0.0, -0.26], false);
+  view.receiveShadow = false;
 }
 
 /* ---------- 内置几何体开关 ----------
  * 用现成 .glb 模型替换某件家具时,把对应开关改为 false,
  * 并在文件末尾的 PROPS 里登记模型(见 README「使用 3D 模型素材」)。 */
 const BUILTIN = {
-  desk: false, chair: false, monitor: true, keyboard: false, mouse: false,
+  desk: true, chair: true, monitor: true, keyboard: false, mouse: false,
   note: true, books: true, cup: false, plant: false, console: false,
-  bin: true, poster: true, apple: true, rug: false,
+  bin: true, poster: true, apple: true, rug: true,
 };
 
 /* ---------- 桌子 ---------- */
-const DESK_TOP = 1.09;
 if (BUILTIN.desk) {
-  box(M.desk, [0, DESK_TOP, 0.15], [4.15, 0.13, 1.6]);                      // 桌面
-  [[-1.9, -0.5], [1.9, -0.5], [-1.9, 0.78], [1.9, 0.78]].forEach(([x, z]) =>
-    box(M.deskDark, [x, DESK_TOP / 2 - 0.03, z], [0.14, DESK_TOP - 0.06, 0.14])
-  );
-  box(M.deskDark, [0, 0.94, -0.44], [3.75, 0.08, 0.07]);                    // 后横梁
+  box(M.desk, [0, DESK_SURFACE - 0.053, 0.20], [4.05, 0.106, 1.62], { radius: 0.046 });
+  for (const x of [-1.72, 1.72]) {
+    box(M.deskDark, [x, 0.53, -0.17], [0.12, 1.02, 0.13], { radius: 0.023 });
+    box(M.deskDark, [x, 0.052, 0.23], [0.14, 0.074, 1.2], { radius: 0.025 });
+    box(M.deskDark, [x, DESK_SURFACE - 0.135, 0.2], [0.18, 0.058, 1.3], { radius: 0.017 });
+    for (const z of [-0.22, 0.69]) {
+      box(M.dark, [x, 0.027, z], [0.14, 0.054, 0.13], { radius: 0.014 });
+      contactShade(x, z, 0.39, 0.31);
+    }
+  }
+  box(M.deskDark, [0, 0.975, -0.18], [3.46, 0.087, 0.087], { radius: 0.021 });
+  box(M.chair, [0.14, DESK_SURFACE + 0.006, 0.58], [1.85, 0.012, 0.51], { radius: 0.005 });
 }
-const DESK_SURFACE = DESK_TOP + 0.065;
 
 /* ---------- 显示器 + CSS3D 屏幕 ---------- */
 let portalObj;
@@ -336,9 +301,18 @@ const dockPortalPixels = () => {
   setPortalPixels(Math.max(800, pxW));
 };
 if (BUILTIN.monitor) {
-  box(M.dark, [0, DESK_SURFACE + 0.02, 0.02], [0.62, 0.045, 0.32]);         // 底座
-  box(M.dark, [0, DESK_SURFACE + 0.32, -0.04], [0.15, 0.62, 0.08]);         // 支柱
-  box(M.screenBezel, [0, 1.87, 0.02], [1.82, 1.13, 0.09]);                  // 面板
+  const panel = new THREE.MeshPhysicalMaterial({
+    color: 0x252a2a, roughness: 0.45, metalness: 0.22, clearcoat: 0.32,
+  });
+  box(M.screenBezel, [0, DESK_SURFACE + 0.021, 0.02], [0.54, 0.042, 0.38], { radius: 0.018 });
+  box(M.screenBezel, [0, DESK_SURFACE + 0.28, -0.083], [0.102, 0.55, 0.075], { radius: 0.017 });
+  box(M.dark, [0, SCREEN_CENTER.y - 0.045, -0.05], [1.6, 0.86, 0.10], { radius: 0.035 });
+  box(panel, [0, SCREEN_CENTER.y, 0.025], [1.75, 1.058, 0.091], { radius: 0.022 });
+  const powerLed = new THREE.MeshBasicMaterial({ color: 0xa9dbbd });
+  box(powerLed, [0.80, SCREEN_CENTER.y - 0.513, 0.071], [0.015, 0.004, 0.003], { shadow: false });
+  box(M.screenBezel, [0, 2.402, 0.074], [0.116, 0.050, 0.104], { radius: 0.012 });
+  box(M.screenBezel, [0, 2.433, 0.128], [0.66, 0.049, 0.062], { radius: 0.014 });
+  box(deskDiffuser, [0, 2.410, 0.136], [0.595, 0.005, 0.028], { shadow: false });
 }
 {
   // punch-through:此面把 WebGL 像素清为透明,透出下层 CSS3D iframe
@@ -389,7 +363,15 @@ if (BUILTIN.books) {
   ];
   let y = DESK_SURFACE;
   stack.forEach(([m, w, h, d, ry]) => {
-    box(m, [-1.5, y + h / 2, 0.5], [w, h, d], { ry });
+    const book = new THREE.Group();
+    book.position.set(-1.5, y + h / 2, 0.44);
+    book.rotation.y = ry;
+    scene.add(book);
+    box(M.note, [0.009, 0, 0.004], [w - 0.045, h - 0.017, d - 0.028], { parent: book });
+    for (const sign of [-1, 1]) {
+      box(m, [0, sign * (h - 0.012) / 2, 0], [w, 0.012, d], { parent: book, radius: 0.005 });
+    }
+    box(m, [-w / 2 + 0.009, 0, 0], [0.018, h - 0.012, d], { parent: book, radius: 0.007 });
     y += h;
   });
 }
@@ -440,49 +422,42 @@ if (BUILTIN.console) {
 /* ---------- 办公椅 ---------- */
 if (BUILTIN.chair) {
   const g = new THREE.Group();
-  g.position.set(0.1, 0, 1.78);
-  const part = (material, [x, y, z], [w, h, d], rx = 0) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-    m.position.set(x, y, z);
-    m.rotation.x = rx;
-    m.castShadow = true;
-    m.receiveShadow = true;
-    g.add(m);
-    return m;
-  };
-  part(M.chairSeat, [0, 0.6, 0], [0.68, 0.14, 0.66]);         // 座垫(绿)
-  part(M.chair, [0, 1.02, 0.28], [0.68, 0.62, 0.13], -0.07);  // 靠背
-  part(M.chairBase, [0, 1.4, 0.315], [0.1, 0.16, 0.05]);      // 头枕连接杆
-  part(M.chair, [0, 1.52, 0.32], [0.42, 0.19, 0.12], -0.07);  // 头枕
-  part(M.chairBase, [-0.33, 0.8, 0.02], [0.06, 0.07, 0.38]);  // 扶手横
-  part(M.chairBase, [0.33, 0.8, 0.02], [0.06, 0.07, 0.38]);
-  part(M.chair, [-0.33, 0.7, 0.16], [0.055, 0.18, 0.055]);    // 扶手立柱
-  part(M.chair, [0.33, 0.7, 0.16], [0.055, 0.18, 0.055]);
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.38, 12), M.chairBase);
-  post.position.set(0, 0.35, 0);
-  post.castShadow = true;
-  g.add(post);
-  for (let i = 0; i < 5; i++) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.07), M.chairBase);
-    const a = (i / 5) * Math.PI * 2 + 0.31;
-    arm.position.set(Math.cos(a) * 0.25, 0.14, Math.sin(a) * 0.25);
-    arm.rotation.y = -a;
-    arm.castShadow = true;
-    g.add(arm);
-    const wheel = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), M.dark);
-    wheel.position.set(Math.cos(a) * 0.48, 0.06, Math.sin(a) * 0.48);
-    wheel.castShadow = true;
-    g.add(wheel);
-  }
+  g.position.set(0.32, BUILTIN.rug ? 0.027 : 0, 1.85);
+  g.rotation.y = 0.18;
   scene.add(g);
+  const part = (material, pos, size, radius) => box(material, pos, size, { parent: g, radius });
+  part(M.chairBase, [0, 0.535, 0], [0.66, 0.095, 0.65], 0.044);
+  part(M.chairSeat, [0, 0.62, -0.015], [0.71, 0.133, 0.7], 0.065);
+  part(M.chairBase, [0, 0.76, 0.325], [0.13, 0.42, 0.09], 0.042).rotation.x = 0.12;
+  const back = new THREE.Group();
+  back.position.set(0, 1.075, 0.345);
+  back.rotation.x = 0.15;
+  g.add(back);
+  box(M.chairBase, [0, 0, 0], [0.71, 0.73, 0.136], { parent: back, radius: 0.066 });
+  box(M.chairSeat, [0, -0.012, -0.062], [0.64, 0.656, 0.12], { parent: back, radius: 0.058 });
+  box(M.chair, [0, -0.016, 0.05], [0.62, 0.635, 0.075], { parent: back, radius: 0.035 });
+  for (const x of [-0.36, 0.36]) {
+    part(M.chairBase, [x, 0.74, 0.104], [0.056, 0.29, 0.077], 0.026).rotation.x = -0.14;
+    part(M.dark, [x, 0.887, 0.018], [0.095, 0.053, 0.385], 0.025);
+  }
+  cyl(M.chairBase, [0, 0.30, 0], [0.051, 0.075, 0.38], { parent: g });
+  cyl(M.lampBase, [0, 0.475, 0], [0.032, 0.032, 0.20], { parent: g });
+  for (let i = 0; i < 5; i++) {
+    const angle = i * Math.PI * 2 / 5;
+    const [x, z] = [Math.cos(angle), Math.sin(angle)];
+    part(M.chairBase, [x * 0.24, 0.138, z * 0.24], [0.5, 0.055, 0.074], 0.026).rotation.y = -angle;
+    const wheel = cyl(M.dark, [x * 0.46, 0.058, z * 0.46], [0.058, 0.058, 0.067, 16], { parent: g });
+    wheel.rotation.set(Math.PI / 2, 0, angle);
+  }
+  contactShade(g.position.x, g.position.z, 1.38, 1.20, g.position.y + 0.004);
 }
 
 /* ---------- 垃圾桶 ---------- */
 if (BUILTIN.bin) {
-  cyl(M.bin, [-1.42, 0.27, 1.18], [0.24, 0.185, 0.54, 22], { open: true });
-  const bottom = new THREE.Mesh(new THREE.CircleGeometry(0.185, 22), M.bin);
+  cyl(M.bin, [-1.37, 0.225, 0.24], [0.192, 0.15, 0.45, 32], { open: true });
+  const bottom = new THREE.Mesh(new THREE.CircleGeometry(0.151, 32), M.bin);
   bottom.rotation.x = -Math.PI / 2;
-  bottom.position.set(-1.42, 0.012, 1.18);
+  bottom.position.set(-1.37, 0.012, 0.24);
   scene.add(bottom);
 }
 
@@ -520,23 +495,38 @@ if (BUILTIN.poster) {
   fallbackTex.colorSpace = THREE.SRGBColorSpace;
 
   const POSTER_H = 1.22;
-  const posterMat = new THREE.MeshToonMaterial({ map: fallbackTex, gradientMap });
+  const posterMat = new THREE.MeshStandardMaterial({ map: fallbackTex, roughness: 0.85 });
   const poster = new THREE.Mesh(new THREE.PlaneGeometry(0.92, POSTER_H), posterMat);
-  poster.position.set(-1.95, 2.35, -1.12);
-  poster.rotation.z = 0.015;
+  poster.position.set(-1.92, 2.4, -1.082);
+  poster.receiveShadow = true;
   scene.add(poster);
+  posterMesh = poster;
+  posterSrc = () => cv.toDataURL("image/png");      // 默认导出内置手绘海报
+  const frameGroup = new THREE.Group();
+  poster.add(frameGroup);
+  box(M.screenBezel, [0, 0, -0.024], [1.00, POSTER_H + 0.08, 0.042], { parent: frameGroup, radius: 0.009 });
+  for (const x of [-0.48, 0.48]) {
+    box(M.dark, [x, 0, 0.006], [0.038, POSTER_H + 0.08, 0.039], { parent: frameGroup, radius: 0.006 });
+  }
+  for (const y of [-(POSTER_H + 0.04) / 2, (POSTER_H + 0.04) / 2]) {
+    box(M.dark, [0, y, 0.006], [1.0, 0.038, 0.039], { parent: frameGroup, radius: 0.006 });
+  }
 
   // 配置了自定义图片:加载成功后替换,并按图片宽高比调整海报比例(高度不变)
   const customUrl = window.SITE_DATA?.room?.posterImage;
   if (customUrl) {
-    new THREE.TextureLoader().load(
+    new THREE.TextureLoader(visualAssets).load(
       customUrl,
       (tex) => {
         tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = surfaces.floor.anisotropy;
         posterMat.map = tex;
         posterMat.needsUpdate = true;
         const aspect = tex.image.width / tex.image.height;
         poster.scale.x = Math.min(1.5, aspect / (0.92 / POSTER_H));   // 过宽的图最多放大 1.5 倍
+        posterSrc = () => customUrl;                // 大图查看直接用原图
+        renderer.shadowMap.needsUpdate = true;
+        needsRender = true;
       },
       undefined,
       () => console.warn(`海报图片加载失败,已回退内置海报: ${customUrl}`)
@@ -546,7 +536,7 @@ if (BUILTIN.poster) {
 
 /* ---------- 墙饰:体素苹果 ---------- */
 if (BUILTIN.apple) {
-  // 0 空 1 红 2 深红 3 高光 4 叶 5 枝
+  // 0 空，1 红，3 高光，4 叶，5 枝
   const pattern = [
     [0, 0, 0, 5, 0, 4, 0],
     [0, 0, 0, 5, 4, 4, 0],
@@ -556,27 +546,27 @@ if (BUILTIN.apple) {
     [1, 1, 1, 1, 1, 1, 1],
     [0, 1, 1, 0, 1, 1, 0],
   ];
-  const colors = { 1: 0xc0392b, 2: 0x8f2a20, 3: 0xe8867a, 4: 0x5f9a4e, 5: 0x6d4a2f };
-  const size = 0.085;
+  const colors = { 1: 0x994d3f, 3: 0xc47c65, 4: 0x71806b, 5: 0x695541 };
+  const blocks = Object.fromEntries(Object.entries(colors).map(([i, color]) => [
+    i, new THREE.MeshStandardMaterial({ color, roughness: 0.64 }),
+  ]));
+  const size = 0.057;
+  const tile = new RoundedBoxGeometry(size * 0.98, size * 0.98, 0.018, 1, 0.004);
   const g = new THREE.Group();
+  box(M.dark, [0, 0, -0.017], [0.54, 0.56, 0.042], { parent: g, radius: 0.009 });
+  box(M.note, [0, 0, 0.005], [0.48, 0.50, 0.013], { parent: g, radius: 0.006 });
   pattern.forEach((row, ry) =>
     row.forEach((v, cx) => {
       if (!v) return;
-      const cube = new THREE.Mesh(
-        new THREE.BoxGeometry(size, size, size),
-        new THREE.MeshToonMaterial({ color: colors[v], gradientMap })
-      );
-      cube.position.set((cx - 3) * size, (3 - ry) * size, 0);
-      cube.castShadow = true;
-      g.add(cube);
+      meshAt(g, tile, blocks[v], [(cx - 3) * size, (3 - ry) * size, 0.02]);
     })
   );
-  g.position.set(-0.95, 2.72, -1.06);
+  g.position.set(-0.80, 2.93, -1.093);
   scene.add(g);
 }
 
 /* ---------- 书架(左侧,靠后墙) ---------- */
-if (true) {
+{
   const SX = -2.95, SZ = -0.72;              // 书架中心
   const W = 1.0, D = 0.42, H = 3.3;
   box(M.shelf, [SX - W / 2 + 0.03, H / 2, SZ], [0.06, H, D]);        // 侧板
@@ -586,6 +576,7 @@ if (true) {
   box(M.wallSide, [SX, H / 2, SZ - D / 2 + 0.01], [W - 0.1, H - 0.1, 0.03], { shadow: false }); // 背板
   const levels = [0.72, 1.38, 2.04, 2.7];
   levels.forEach((y) => box(M.shelf, [SX, y, SZ], [W - 0.1, 0.05, D]));
+  contactShade(SX, SZ + 0.15, 1.45, 0.86);
 
   // 每层杂物:书组 / 储物盒 / 小相框
   const bookRow = (y, x0, mats) => mats.forEach((m, i) =>
@@ -596,45 +587,54 @@ if (true) {
   box(M.bookC, [SX + 0.2, 1.38 + 0.11, SZ + 0.04], [0.26, 0.18, 0.22]);        // 黄盒
   box(M.note, [SX - 0.2, 0.72 + 0.16, SZ + 0.02], [0.34, 0.3, 0.26]);          // 大白盒
   box(M.keycap, [SX + 0.22, 0.72 + 0.1, SZ + 0.04], [0.24, 0.18, 0.2]);
-  // 第 3 层:小台灯感圆物 + 相框
-  cyl(M.keycap, [SX - 0.22, 2.04 + 0.16, SZ + 0.02], [0.09, 0.11, 0.24, 12]);
-  box(M.dark, [SX + 0.2, 2.04 + 0.16, SZ + 0.03], [0.2, 0.26, 0.03], { ry: -0.15 });
-  // 顶上:相框 + 垂吊绿植
-  box(M.dark, [SX - 0.25, H + 0.17, SZ + 0.02], [0.26, 0.3, 0.03], { ry: 0.12 });
-  cyl(M.pot, [SX + 0.28, H + 0.1, SZ], [0.09, 0.075, 0.14, 12]);
-  const vine = (x, y, z, n) => {
-    for (let i = 0; i < n; i++) {
-      const s = new THREE.Mesh(new THREE.SphereGeometry(0.045 - i * 0.004, 8, 6), M.leaf);
-      s.position.set(x + Math.sin(i * 1.3) * 0.05, y - i * 0.09, z + 0.06);
-      s.castShadow = true;
-      scene.add(s);
+  const print = (x, y, width, height, angle) => {
+    const frame = new THREE.Group();
+    frame.position.set(x, y + height / 2, SZ + 0.03);
+    frame.rotation.set(-0.10, angle, 0);
+    scene.add(frame);
+    box(M.dark, [0, 0, 0], [width, height, 0.029], { parent: frame, radius: 0.009 });
+    box(M.note, [0, 0, 0.015], [width * 0.86, height * 0.88, 0.004], { parent: frame });
+    const motif = meshAt(frame, new THREE.CircleGeometry(width * 0.21, 28), M.bookA, [0, 0.025, 0.019], false);
+    motif.scale.y = 1.15;
+  };
+  cyl(M.keycap, [SX - 0.22, 2.04 + 0.145, SZ + 0.02], [0.064, 0.09, 0.24, 28]);
+  print(SX + 0.20, 2.066, 0.21, 0.28, -0.15);
+  print(SX - 0.25, H - 0.001, 0.30, 0.39, 0.12);
+  cyl(M.pot, [SX + 0.28, H + 0.081, SZ + 0.075], [0.122, 0.09, 0.164, 28]);
+  cyl(M.soil, [SX + 0.28, H + 0.155, SZ + 0.075], [0.11, 0.10, 0.018, 24]);
+  const leafGeometry = new THREE.SphereGeometry(1, 12, 8);
+  const vine = (lean, length) => {
+    const stem = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(SX + 0.28, H + 0.149, SZ + 0.075),
+      new THREE.Vector3(SX + 0.28 + lean * 0.44, H + 0.21, SZ + 0.178),
+      new THREE.Vector3(SX + 0.28 + lean * 0.7, H - 0.07, SZ + 0.26),
+      new THREE.Vector3(SX + 0.28 + lean, H - length, SZ + 0.24),
+    ]);
+    meshAt(scene, new THREE.TubeGeometry(stem, 16, 0.007, 5), M.stem, [0, 0, 0]);
+    for (let i = 0; i < 7; i++) {
+      const center = stem.getPoint(0.10 + i * 0.145);
+      const side = i % 2 === 0 ? 1 : -1;
+      const leaf = meshAt(scene, leafGeometry, M.leaf, [center.x + side * 0.043, center.y, center.z + 0.005]);
+      const size = 1 - i * 0.067;
+      leaf.scale.set(0.078 * size, 0.032 * size, 0.011 * size);
+      leaf.rotation.set(0.19 + 0.12 * side, 0.29 * side, -0.52 * side);
     }
   };
-  vine(SX + 0.28, H + 0.16, SZ, 7);                                   // 顶部垂藤
-  vine(SX - 0.3, 2.04 - 0.05, SZ + 0.05, 4);                          // 三层垂藤
+  vine(0.13, 0.53);
+  vine(-0.17, 0.39);
 }
 
-/* ---------- 洞洞板(显示器右上方) ---------- */
-if (true) {
-  const PX = 2.15, PY = 2.6, PZ = -1.1;
-  const cv = document.createElement("canvas");
-  cv.width = 256; cv.height = 208;
-  const c = cv.getContext("2d");
-  c.fillStyle = "#f8f5ec";
-  c.fillRect(0, 0, 256, 208);
-  c.fillStyle = "rgba(60, 52, 40, 0.5)";
-  for (let ry = 16; ry < 208; ry += 24)
-    for (let rx = 16; rx < 256; rx += 24) { c.beginPath(); c.arc(rx, ry, 4, 0, 7); c.fill(); }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  M.pegboard.map = tex;
-  const board = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.22, 0.05), M.pegboard);
-  board.position.set(PX, PY, PZ);
-  board.castShadow = true;
-  scene.add(board);
-  // 小搁板 + 橙色小物
-  box(M.shelf, [PX - 0.25, PY + 0.22, PZ + 0.08], [0.5, 0.04, 0.16]);
-  box(M.nsRight, [PX - 0.3, PY + 0.32, PZ + 0.08], [0.18, 0.14, 0.1], { ry: 0.1 });
+/* ---------- 木格栅与挂架(显示器右上方) ---------- */
+{
+  const PX = 2.06, PY = 2.52, PZ = -1.04;
+  box(M.pegboard, [PX, PY, PZ - 0.069], [1.65, 1.82, 0.065], { radius: 0.024 });
+  const slat = new RoundedBoxGeometry(0.082, 1.74, 0.038, 1, 0.009);
+  for (let i = -6; i <= 6; i++) {
+    meshAt(scene, slat, M.shelf, [PX + i * 0.119, PY, PZ - 0.018]);
+  }
+  box(M.deskDark, [PX, PY + 0.19, PZ + 0.105], [1.43, 0.052, 0.24], { radius: 0.015 });
+  cyl(M.pot, [PX - 0.47, PY + 0.329, PZ + 0.09], [0.097, 0.069, 0.224]);
+  box(M.note, [PX - 0.24, PY + 0.26, PZ + 0.09], [0.19, 0.08, 0.16], { radius: 0.012 });
   // 挂着的耳机:头梁 + 两耳罩
   const band = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 16, Math.PI), M.dark);
   band.position.set(PX + 0.28, PY - 0.18, PZ + 0.08);
@@ -646,47 +646,45 @@ if (true) {
     cup.castShadow = true;
     scene.add(cup);
   });
-  vineAt(PX + 0.62, PY - 0.52, PZ + 0.05, 6);
-}
-// 垂藤辅助(供洞洞板使用,书架内定义的是局部函数)
-function vineAt(x, y, z, n) {
-  for (let i = 0; i < n; i++) {
-    const s = new THREE.Mesh(new THREE.SphereGeometry(0.042 - i * 0.003, 8, 6), M.leaf);
-    s.position.set(x + Math.sin(i * 1.4) * 0.045, y - i * 0.085, z + 0.05);
-    s.castShadow = true;
-    scene.add(s);
-  }
 }
 
 /* ---------- 五斗柜 + 台灯(右墙) ---------- */
-if (true) {
+{
   const CX = 4.05, CZ = 0.65;
   const g = new THREE.Group();
   g.position.set(CX, 0, CZ);
   g.rotation.y = -Math.PI / 2;               // 面朝 -x(房间内)
-  const cbox = (m, [x, y, z], [w, h, d]) => {
-    const mm = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-    mm.position.set(x, y, z);
-    mm.castShadow = true; mm.receiveShadow = true;
-    g.add(mm);
-    return mm;
-  };
-  cbox(M.drawer, [0, 0.62, 0], [1.6, 1.14, 0.6]);                       // 柜体
-  cbox(M.drawer, [0, 1.215, 0], [1.68, 0.05, 0.66]);                    // 台面
-  [0.32, 0.61, 0.9].forEach((y) => {
-    cbox(M.drawerDark, [0, y, 0.305], [1.44, 0.015, 0.02]);             // 抽屉缝
-  });
-  [0.46, 0.755, 1.05].forEach((y) => {
-    cbox(M.lampBase, [0, y, 0.32], [0.34, 0.035, 0.03]);                // 木把手
-  });
-  [[-0.72, 0.05], [0.72, 0.05]].forEach(([x, y]) => cbox(M.drawerDark, [x, y, 0], [0.12, 0.1, 0.56]));
+  const cbox = (material, pos, size, radius) => box(material, pos, size, { parent: g, radius });
+  cbox(M.drawerDark, [0, 0.68, 0], [1.59, 1.027, 0.56], 0.039);
+  cbox(M.drawer, [0, 1.215, 0], [1.68, 0.05, 0.66], 0.024);
+  for (const x of [-0.77, 0.77]) {
+    cbox(M.drawer, [x, 0.68, 0], [0.079, 1.03, 0.635], 0.016);
+    for (const z of [-0.23, 0.23]) {
+      cbox(M.deskDark, [x * 0.86, 0.082, z], [0.093, 0.164, 0.093], 0.026);
+    }
+  }
+  for (const y of [0.34, 0.678, 1.015]) {
+    cbox(M.drawer, [0, y, 0.292], [1.435, 0.32, 0.063], 0.02);
+    cbox(M.screenBezel, [0, y + 0.067, 0.337], [0.36, 0.022, 0.035], 0.01);
+  }
   scene.add(g);
+  contactShade(CX - 0.09, CZ, 0.98, 1.96);
 
-  // 台灯(锥形木底 + 发光灯罩)
-  cyl(M.lampBase, [CX - 0.02, 1.34, CZ + 0.42], [0.035, 0.1, 0.22, 10]);
-  const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.17, 0.24, 14, 1, true), M.lampShade);
-  shade.position.set(CX - 0.02, 1.56, CZ + 0.42);
-  scene.add(shade);
+  // 金属灯杆与双面灯罩，整个灯具保持可点击。
+  lampGroup = new THREE.Group();
+  lampGroup.position.set(CX - 0.02, CABINET_TOP, CZ + 0.42);
+  cyl(M.lampBase, [0, 0.027, 0], [0.137, 0.146, 0.054], { parent: lampGroup });
+  cyl(M.lampBase, [0, 0.21, 0], [0.022, 0.028, 0.37], { parent: lampGroup });
+  cyl(M.lampShade, [0, 0.52, 0], [0.128, 0.218, 0.30, 40], { shadow: false, open: true, parent: lampGroup });
+  for (const [y, radius] of [[0.37, 0.214], [0.67, 0.129]]) {
+    meshAt(lampGroup, new THREE.TorusGeometry(radius, 0.006, 8, 40), M.lampBase, [0, y, 0], false).rotation.x = Math.PI / 2;
+  }
+  // 点击热区:罩住台灯的隐形盒(Raycaster 不检查 visible,可命中但不渲染)
+  const lampHit = new THREE.Mesh(new THREE.BoxGeometry(0.47, 0.71, 0.47), new THREE.MeshBasicMaterial());
+  lampHit.visible = false;
+  lampHit.position.y = 0.35;
+  lampGroup.add(lampHit);
+  scene.add(lampGroup);
   // bauhaus 风相框
   const fcv = document.createElement("canvas");
   fcv.width = 128; fcv.height = 160;
@@ -700,7 +698,7 @@ if (true) {
   for (let i = 0; i < 5; i++) { fc.beginPath(); fc.arc(64, 92, 30 - i * 6, Math.PI * 0.2 * i, Math.PI * (1.1 + 0.15 * i)); fc.stroke(); }
   const ftex = new THREE.CanvasTexture(fcv);
   ftex.colorSpace = THREE.SRGBColorSpace;
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.03), new THREE.MeshToonMaterial({ map: ftex, gradientMap }));
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.03), new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.82 }));
   frame.position.set(CX + 0.1, 1.47, CZ - 0.35);
   frame.rotation.y = -Math.PI / 2 + 0.15;
   frame.castShadow = true;
@@ -709,11 +707,41 @@ if (true) {
 
 /* ---------- 唱片机 + 背景音乐(五斗柜台面,点击播放/暂停) ----------
  * THREE.PositionalAudio 空间音频:声音从唱片机位置发出,随相机远近自然衰减。
- * 音源与曲名在 data.js 的 room.music 配置;播放时唱片旋转、飘出音符。 */
-const music = { group: null, disc: null, notes: [], sound: null, ready: false, vol: 0.85 };
+ * 音源与曲名在 data.js 的 room.music 配置;播放时唱片旋转、飘出音符。
+ * 单曲写 {src,title} 自动循环;多曲写 {tracks:[{src,title},...]},
+ * 按需加载、播完自动下一首,双击唱片机手动切歌。 */
+const rawMusic = window.SITE_DATA?.room?.music || {};
+const musicTracks = Array.isArray(rawMusic.tracks) && rawMusic.tracks.length
+  ? rawMusic.tracks
+  : [{ src: rawMusic.src || "assets/media/bgm.mp3", title: rawMusic.title || "" }];
+const music = { group: null, disc: null, notes: [], sound: null, ready: false, vol: 0.85, index: 0, switching: false };
+const trackBuffers = [];
+const audioLoader = new THREE.AudioLoader();
+const loadTrack = (i, done) => {
+  if (trackBuffers[i]) { done(trackBuffers[i]); return; }
+  audioLoader.load(
+    musicTracks[i].src,
+    (buffer) => { trackBuffers[i] = buffer; done(buffer); },
+    undefined,
+    () => console.warn(`背景音乐加载失败: ${musicTracks[i].src}`)
+  );
+};
+const nextTrack = () => {
+  if (musicTracks.length < 2 || !music.sound) return;
+  music.switching = true;
+  music.index = (music.index + 1) % musicTracks.length;
+  const t = musicTracks[music.index];
+  loadTrack(music.index, (buffer) => {
+    if (music.sound.isPlaying) music.sound.stop();
+    music.sound.setBuffer(buffer);
+    music.sound.play();
+    music.switching = false;
+    flashStatus(t.title ? `♪ 正在播放:${t.title}` : "♪ 已切到下一首", 3600);
+  });
+};
 {
   const g = new THREE.Group();
-  g.position.set(4.05, 1.24, 0.55);            // 五斗柜台面中段
+  g.position.set(4.05, CABINET_TOP, 0.55);     // 五斗柜台面中段
   g.rotation.y = -Math.PI / 2 + 0.1;           // 与柜子同朝向,微转更生动
   const part = (geo, m, [x, y, z]) => {
     const mm = new THREE.Mesh(geo, m);
@@ -752,13 +780,13 @@ const music = { group: null, disc: null, notes: [], sound: null, ready: false, v
   const noteTex = new THREE.CanvasTexture(ncv);
   for (let i = 0; i < 3; i++) {
     const sm = new THREE.SpriteMaterial({
-      map: noteTex, color: THEMES[themeName].nsRight,
+      map: noteTex, color: FINISHES.nsRight,
       transparent: true, opacity: 0, depthWrite: false,
     });
-    themedMats.push({ m: sm, key: "nsRight" });
     const sp = new THREE.Sprite(sm);
     sp.scale.setScalar(0.14);
     sp.userData.t = i / 3;
+    sp.userData.noPick = true;   // 音符只是视觉反馈,不参与点击拾取(避免挡住后面的台灯)
     sp.position.set(-0.05, 0.2, 0);
     g.add(sp);
     music.notes.push(sp);
@@ -776,22 +804,17 @@ const music = { group: null, disc: null, notes: [], sound: null, ready: false, v
   sound.setVolume(music.vol);
   g.add(sound);
   music.sound = sound;
-  const src = window.SITE_DATA?.room?.music?.src || "assets/media/bgm.mp3";
-  new THREE.AudioLoader().load(
-    src,
-    (buffer) => { sound.setBuffer(buffer); sound.setLoop(true); music.ready = true; },
-    undefined,
-    () => console.warn(`背景音乐加载失败: ${src}`)
-  );
+  loadTrack(0, (buffer) => {
+    sound.setBuffer(buffer);
+    sound.setLoop(musicTracks.length === 1);       // 单曲循环;多曲播完自动切下一首
+    music.ready = true;
+  });
+  sound.onEnded = () => {
+    sound.isPlaying = false;
+    if (musicTracks.length > 1 && !music.switching) nextTrack();
+  };
 }
 
-const musicRay = new THREE.Raycaster();
-const musicPointer = new THREE.Vector2();
-const pickMusic = (x, y) => {
-  musicPointer.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
-  musicRay.setFromCamera(musicPointer, camera);
-  return musicRay.intersectObject(music.group, true).length > 0;
-};
 const toggleMusic = () => {
   if (!music.ready) { flashStatus("背景音乐还没就绪(加载中或文件缺失)"); return; }
   const ctx = music.sound.context;
@@ -801,86 +824,158 @@ const toggleMusic = () => {
     flashStatus("♪ 音乐已暂停");
   } else {
     music.sound.play();
-    const title = window.SITE_DATA?.room?.music?.title;
+    const title = musicTracks[music.index].title;
     flashStatus(title ? `♪ 正在播放:${title}` : "♪ 正在播放 — 再点唱片机暂停", 3600);
   }
 };
-addEventListener("pointerdown", (e) => {
-  if (mode === "room" && pickMusic(e.clientX, e.clientY)) toggleMusic();
+
+/* ---------- 可交互物件:统一拾取 / 悬停提示 / 点击分发 ----------
+ * 每项:root(拾取根节点)、tip(悬停提示文案)、onClick、可选 onDblClick */
+interactives.push({
+  root: music.group,
+  tip: () =>
+    music.sound?.isPlaying
+      ? "♪ 点击暂停音乐"
+      : musicTracks.length > 1 ? "♪ 点击播放音乐(双击切歌)" : "♪ 点击播放音乐",
+  onClick: toggleMusic,
+  onDblClick: musicTracks.length > 1 ? nextTrack : null,
+});
+if (lampGroup) interactives.push({
+  root: lampGroup,
+  tip: () => (themeName === "classic" ? "点击关灯,进入深夜模式" : "点击开灯,回到白日模式"),
+  onClick: () => applyTheme(themeName === "classic" ? "dark" : "classic"),
+});
+if (posterMesh) interactives.push({
+  root: posterMesh,
+  tip: () => "点击欣赏墙上海报",
+  onClick: () => openPosterViewer(),
 });
 
-/* ---------- 沙发 + 茶几 + 地毯(前景) ---------- */
-if (true) {
-  // 军绿布艺沙发(朝 +x 微转)
-  const g = new THREE.Group();
-  g.position.set(-3.1, 0, 3.35);
-  g.rotation.y = 0.45;
-  const sbox = (m, [x, y, z], [w, h, d]) => {
-    const mm = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-    mm.position.set(x, y, z);
-    mm.castShadow = true; mm.receiveShadow = true;
-    g.add(mm);
-    return mm;
-  };
-  sbox(M.sofa, [0, 0.28, 0], [1.9, 0.32, 0.95]);                        // 底座
-  sbox(M.sofa, [0, 0.52, -0.36], [1.9, 0.62, 0.28]);                    // 靠背
-  sbox(M.sofa, [-0.86, 0.56, 0.05], [0.22, 0.44, 0.85]);                // 扶手
-  sbox(M.sofa, [0.86, 0.56, 0.05], [0.22, 0.44, 0.85]);
-  sbox(M.chairSeat, [-0.4, 0.5, 0.08], [0.78, 0.14, 0.75]);             // 坐垫
-  sbox(M.chairSeat, [0.42, 0.5, 0.08], [0.78, 0.14, 0.75]);
-  scene.add(g);
+const pickRay = new THREE.Raycaster();
+const pickPointer = new THREE.Vector2();
+const pickInteractive = (x, y) => {
+  pickPointer.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  pickRay.setFromCamera(pickPointer, camera);
+  // 多个物件同时命中时取离相机最近的,userData.noPick 的网格(如音符)不参与
+  let best = null;
+  let bestDist = Infinity;
+  for (const it of interactives) {
+    const hit = pickRay.intersectObject(it.root, true).find((h) => !h.object.userData.noPick);
+    if (hit && hit.distance < bestDist) { best = it; bestDist = hit.distance; }
+  }
+  return best;
+};
 
-  // 圆角木茶几 + 书 + 马克杯
-  cyl(M.shelf, [-1.35, 0.42, 2.9], [0.52, 0.58, 0.07, 22]);
-  [[-1.62, 0.2, 2.72], [-1.05, 0.2, 3.1], [-1.35, 0.2, 2.62]].forEach(([x, y, z]) =>
-    cyl(M.shelf, [x, y, z], [0.05, 0.06, 0.4, 10]));
-  box(M.note, [-1.5, 0.485, 2.82], [0.42, 0.05, 0.3], { ry: 0.25 });    // 白色画册
-  box(M.nsRight, [-1.5, 0.52, 2.82], [0.36, 0.02, 0.24], { ry: 0.25 });
-  cyl(M.keycap, [-1.12, 0.51, 2.98], [0.055, 0.05, 0.11, 12]);          // 马克杯
-  // 地毯(白底黑点)
+/* 悬停:换鼠标指针 + 提示气泡 + 物件轻微放大 */
+const HOVER_SCALE = 1.035;
+let hoverItem = null;
+const clearHover = () => {
+  if (hoverItem?.root.userData.hoverScaled) {
+    hoverItem.root.scale.divideScalar(HOVER_SCALE);
+    hoverItem.root.userData.hoverScaled = false;
+    needsRender = true;
+  }
+  hoverItem = null;
+  tooltipEl.hidden = true;
+  document.body.style.cursor = "";
+};
+const updateHover = (x, y) => {
+  const item = mode === "room" && !enterBtn.disabled && posterViewerEl.hidden ? pickInteractive(x, y) : null;
+  if (item !== hoverItem) {
+    clearHover();
+    hoverItem = item;
+    if (item && !REDUCED_MOTION) {
+      item.root.scale.multiplyScalar(HOVER_SCALE);
+      item.root.userData.hoverScaled = true;
+      needsRender = true;
+    }
+  }
+  if (item) {
+    document.body.style.cursor = "pointer";
+    tooltipEl.textContent = item.tip();
+    tooltipEl.hidden = false;
+    tooltipEl.style.left = `${Math.min(x + 16, innerWidth - tooltipEl.offsetWidth - 12)}px`;
+    tooltipEl.style.top = `${Math.min(y + 20, innerHeight - 46)}px`;
+  }
+};
+
+/* 海报大图查看 */
+const openPosterViewer = () => {
+  if (!posterSrc) return;
+  posterViewerImg.src = posterSrc();
+  posterViewerEl.hidden = false;
+  clearHover();
+};
+const closePosterViewer = () => { posterViewerEl.hidden = true; };
+posterViewerEl.addEventListener("click", (e) => {
+  if (e.target.closest("[data-poster-close]")) closePosterViewer();
+});
+
+addEventListener("pointerdown", (e) => {
+  if (mode !== "room" || enterBtn.disabled || !posterViewerEl.hidden) return;
+  pickInteractive(e.clientX, e.clientY)?.onClick?.();
+});
+addEventListener("dblclick", (e) => {
+  if (mode !== "room" || enterBtn.disabled || !posterViewerEl.hidden) return;
+  pickInteractive(e.clientX, e.clientY)?.onDblClick?.();
+});
+
+/* ---------- 沙发、茶几与地毯 ---------- */
+{
+  const g = new THREE.Group();
+  g.position.set(-2.91, 0, 3.52);
+  g.rotation.y = 0.96;
+  scene.add(g);
+  const upholstery = (material, pos, size, radius) => box(material, pos, size, { parent: g, radius });
+  upholstery(M.sofa, [0, 0.30, 0], [1.97, 0.36, 0.96], 0.12);
+  upholstery(M.sofa, [0, 0.62, -0.37], [1.88, 0.71, 0.25], 0.11).rotation.x = -0.14;
+  for (const x of [-0.89, 0.89]) {
+    upholstery(M.sofa, [x, 0.53, 0.021], [0.22, 0.46, 0.86], 0.106);
+    for (const z of [-0.34, 0.34]) {
+      upholstery(M.deskDark, [x * 0.88, 0.092, z], [0.073, 0.185, 0.073], 0.024);
+    }
+  }
+  for (const x of [-0.42, 0.42]) {
+    upholstery(M.sofa, [x, 0.512, 0.072], [0.81, 0.17, 0.705], 0.075);
+    upholstery(M.sofa, [x, 0.747, -0.243], [0.80, 0.47, 0.20], 0.095).rotation.x = -0.17;
+  }
+  const throwPillow = upholstery(M.cushion, [-0.59, 0.71, -0.112], [0.39, 0.37, 0.14], 0.069);
+  throwPillow.rotation.set(-0.26, -0.16, -0.20);
+  contactShade(-2.91, 3.52, 1.62, 2.06);
+
+  const tableX = -1.58, tableZ = 3.67;
+  const tableY = BUILTIN.rug ? 0.027 : 0;
+  contactShade(tableX, tableZ, 1.48, 1.21, tableY + 0.005);
+  cyl(M.shelf, [tableX, tableY + 0.455, tableZ], [0.53, 0.51, 0.06, 48]);
+  cyl(M.deskDark, [tableX, tableY + 0.236, tableZ], [0.067, 0.09, 0.40, 32]);
+  cyl(M.deskDark, [tableX, tableY + 0.027, tableZ], [0.34, 0.35, 0.054, 40]);
+  box(M.note, [tableX - 0.16, tableY + 0.503, tableZ - 0.06], [0.34, 0.039, 0.255], { ry: 0.24, radius: 0.01 });
+  box(M.bookB, [tableX - 0.16, tableY + 0.525, tableZ - 0.06], [0.35, 0.011, 0.265], { ry: 0.24, radius: 0.005 });
+  cyl(M.pot, [tableX + 0.18, tableY + 0.55, tableZ + 0.085], [0.06, 0.05, 0.13, 30], { open: true });
+  cyl(M.soil, [tableX + 0.18, tableY + 0.55, tableZ + 0.085], [0.054, 0.054, 0.012, 28]);
+  const mugHandle = new THREE.TorusGeometry(0.036, 0.008, 8, 24);
+  meshAt(scene, mugHandle, M.pot, [tableX + 0.248, tableY + 0.55, tableZ + 0.085]);
+
   if (BUILTIN.rug) {
-    const rcv = document.createElement("canvas");
-    rcv.width = 256; rcv.height = 200;
-    const rc = rcv.getContext("2d");
-    rc.fillStyle = "#efe8d8"; rc.fillRect(0, 0, 256, 200);
-    rc.fillStyle = "rgba(30, 26, 20, 0.75)";
-    for (let y = 0; y < 5; y++)
-      for (let x = 0; x < 7; x++)
-        rc.fillRect(20 + x * 34 + (y % 2) * 10, 18 + y * 38, 7, 7);
-    const rtex = new THREE.CanvasTexture(rcv);
-    rtex.colorSpace = THREE.SRGBColorSpace;
-    M.rug.map = rtex;
-    const rug = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.025, 3.1), M.rug);
-    rug.position.set(0.35, 0.013, 2.1);
-    rug.receiveShadow = true;
-    scene.add(rug);
+    // 顶面与封边分别建模，边框图案不会拉伸到地毯侧面。
+    const rugX = 0.2, rugZ = 2.25;
+    box(M.rug, [rugX, 0.013, rugZ], [4.86, 0.025, 3.75], { shadow: false, radius: 0.011 });
+    const rugTop = textile("rug");
+    rugTop.map = surfaces.rug;
+    const rug = meshAt(scene, new THREE.PlaneGeometry(4.839, 3.729), rugTop, [rugX, 0.026, rugZ], false);
+    rug.rotation.x = -Math.PI / 2;
   }
 }
 
 /* ---------- 可选:加载现成 .glb 模型素材 ----------
  * 1. 把模型放到 assets/models/(推荐 CC0 素材:Poly Pizza、Kenney、Quaternius)
- * 2. 在下方 PROPS 登记:url、position(落点)、targetSize(最长边,世界单位,桌高≈1.09)
+ * 2. 在下方 PROPS 登记:url、position(落点)、targetSize(最长边,世界单位,桌高≈1.155)
  * 3. 把 BUILTIN 里对应的内置几何体关掉
  * 示例:
  *   { url: "assets/models/keyboard.glb", position: [-0.1, DESK_SURFACE, 0.58],
  *     targetSize: 1.3, rotationY: 0, alignBottom: true },
  */
 const PROPS = [
-  {
-    url: "assets/models/desk.glb",          // Adjustable Desk by jeff cobesign (CC-BY, Poly Pizza)
-    position: [0, 0, 0.57],
-    targetHeight: 1.09,                     // 桌面顶 ≈ 原积木桌高
-    targetFootprint: [4.0, 1.5],            // 桌板 宽4.0 × 深1.5
-    rotationY: -Math.PI / 2,                // 平直长边贴墙,L 翼右前朝椅子(椅子坐进缺口)
-    tint: { "Plane": 0xa8764a },            // 只染桌板为暖木色,腿保持黑色
-  },
-  {
-    url: "assets/models/Chair.glb",
-    position: [0.1, 0, 1.78],
-    targetHeight: 1.55,
-    rotationY: Math.PI,                     // 面向桌子(背对相机)
-    tint: 0x46543f,                         // 整体染墨绿(单一网格,只能整体染)
-  },
   {
     url: "assets/models/Keyboard.glb",
     position: [-0.1, DESK_SURFACE, 0.58],
@@ -899,7 +994,7 @@ const PROPS = [
   {
     url: "assets/models/Switch.glb",
     position: [1.66, DESK_SURFACE, 0.34],
-    targetSize: 0.5,
+    targetSize: 0.44,
     rotationY: 2.7,                         // 屏幕面转向相机
   },
   {
@@ -907,14 +1002,6 @@ const PROPS = [
     position: [0.92, DESK_SURFACE, 0.55],
     targetSize: 0.24,
     rotationY: Math.PI - 0.25,              // 按键端朝向使用者
-  },
-  {
-    url: "assets/models/Oriental.glb",
-    position: [0.35, 0.005, 2.1],           // 与原内置地毯同位,微抬避免与地板 z-fighting
-    targetFootprint: [4.4, 3.1],
-    targetHeight: 0.03,
-    rotationY: Math.PI / 2,                 // 模型长边沿 z,转 90° 让长边贴墙(沿 x)
-    castShadow: false,                      // 地毯只接收阴影,避免薄片自阴影
   },
 ];
 
@@ -935,7 +1022,7 @@ const applyTint = (root, tint) => {
   });
 };
 
-const gltfLoader = new GLTFLoader();
+const gltfLoader = new GLTFLoader(visualAssets);
 PROPS.forEach((p) => {
   gltfLoader.load(
     p.url,
@@ -971,6 +1058,8 @@ PROPS.forEach((p) => {
       });
       applyTint(wrapper, p.tint);
       scene.add(wrapper);
+      renderer.shadowMap.needsUpdate = true;
+      needsRender = true;
     },
     undefined,
     (err) => console.warn(`模型加载失败: ${p.url}`, err)
@@ -978,17 +1067,35 @@ PROPS.forEach((p) => {
 });
 
 /* ---------- 主题切换 ---------- */
-const applyTheme = (name) => {
+const syncFrameTheme = () => {
+  // 房间主题同步到屏幕里的作品集页面(site.js 监听 message)
+  try {
+    iframeEl.contentWindow?.postMessage(
+      { type: "room-theme", theme: themeName === "dark" ? "dark" : "light" }, "*"
+    );
+  } catch { /* ignore */ }
+};
+const applyTheme = (name, sync = true) => {
   themeName = name;
   const t = THEMES[name];
-  themedMats.forEach(({ m, key }) => m.color.set(t[key]));
   hemi.intensity = t.hemi;
-  dirLight.intensity = t.dir;
+  hemi.color.set(t.sky);
+  sun.intensity = t.sun;
+  sun.color.set(t.sunColor);
+  fill.intensity = t.fill;
   lampLight.intensity = t.lamp;
-  if (sunSpotMesh) sunSpotMesh.visible = t.sunSpot;
+  deskLight.intensity = t.deskLight;
+  M.lampShade.emissiveIntensity = t.shadeGlow;
+  deskDiffuser.emissiveIntensity = t.shadeGlow * 1.3;
+  renderer.toneMappingExposure = t.exposure;
+  windowView.map = windowViews[name];
   document.body.classList.toggle("theme-dark", name === "dark");
   styleBtn.textContent = `Style: ${t.label}`;
+  styleBtn.setAttribute("aria-pressed", String(name === "dark"));
+  needsRender = true;
+  if (sync) syncFrameTheme();
 };
+applyTheme(themeName, false);
 styleBtn.addEventListener("click", () =>
   applyTheme(themeName === "classic" ? "dark" : "classic")
 );
@@ -1009,9 +1116,7 @@ let portalHiRes = false;
 addEventListener("pointermove", (e) => {
   mouse.x = (e.clientX / innerWidth) * 2 - 1;
   mouse.y = (e.clientY / innerHeight) * 2 - 1;
-  // 悬停唱片机时给出可点击提示
-  document.body.style.cursor =
-    mode === "room" && pickMusic(e.clientX, e.clientY) ? "pointer" : "";
+  updateHover(e.clientX, e.clientY);
 });
 
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -1035,6 +1140,7 @@ const finishEnter = () => {
   mode = "screen";
   document.body.classList.add("screen-mode");
   backBtn.hidden = false;
+  clearHover();
 };
 
 const enterScreen = () => {
@@ -1052,7 +1158,7 @@ const leaveScreen = () => {
 
 // 滚轮推进:向下滚拉近(与网页"向下滚进入内容"直觉一致),滚满自动进入屏幕;向上滚拉远
 addEventListener("wheel", (e) => {
-  if (mode !== "room") return;
+  if (mode !== "room" || enterBtn.disabled || !posterViewerEl.hidden) return;
   const dy = e.deltaMode === 1 ? e.deltaY * 33
     : e.deltaMode === 2 ? e.deltaY * innerHeight
     : e.deltaY;
@@ -1085,72 +1191,84 @@ const bindExitGesture = () => {
     iframeEl.contentWindow?.addEventListener("wheel", onFrameWheel, { passive: false });
   } catch { /* 跨域时静默跳过 */ }
 };
-iframeEl.addEventListener("load", bindExitGesture);
+iframeEl.addEventListener("load", () => {
+  bindExitGesture();
+  // 房间处于深夜模式时,让屏幕里的页面跟着变暗;白日模式尊重页面自身的主题偏好
+  if (themeName === "dark") syncFrameTheme();
+});
 bindExitGesture();
 
 enterBtn.addEventListener("click", enterScreen);
 backBtn.addEventListener("click", leaveScreen);
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && mode === "screen") leaveScreen();
+  if (e.key !== "Escape") return;
+  if (!posterViewerEl.hidden) { closePosterViewer(); return; }
+  if (mode === "screen") leaveScreen();
 });
 
 /* ---------- resize ---------- */
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
+  camera.fov = homeFov(camera.aspect);
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  resizeWebGL();
   cssRenderer.setSize(innerWidth, innerHeight);
   if (portalHiRes) dockPortalPixels();
+  needsRender = true;
 });
 
 /* ---------- 加载完成 ---------- */
-let firstFrame = false;
-const percentEl = document.querySelector("[data-loader-percent]");
-const barFillEl = document.querySelector("[data-loader-bar]");
-let realProgress = 0;     // Three.js 资源真实进度(0~1)
-let shownProgress = 0;    // 展示进度,缓动逼近真实值
-let assetsReady = false;
-let revealed = false;
-
-// GLTFLoader / TextureLoader 默认走 DefaultLoadingManager,total 会随排队增长,取 max 保证单调
-THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => {
-  if (total > 0) realProgress = Math.max(realProgress, loaded / total);
-};
-
-const reveal = () => {
-  if (revealed) return;
-  revealed = true;
-  loaderEl.classList.add("is-hidden");
-  enterBtn.disabled = false;
-  flashStatus("向下滚动进入屏幕,滚到顶再向上滚可退出;点击柜子上的唱片机可以听歌", 8000);
-};
-
-// 首帧渲染 + iframe 就绪前最多显示到 96%,避免"假 100%"后还在等待
-const progressTick = () => {
-  const target = assetsReady ? 100 : Math.min(realProgress * 100, 96);
-  shownProgress += (target - shownProgress) * 0.075;
-  if (assetsReady && shownProgress > 99.2) shownProgress = 100;
-  percentEl.textContent = Math.round(shownProgress) + "%";
-  barFillEl.style.width = shownProgress + "%";
-  if (shownProgress >= 100) { reveal(); return; }
-  requestAnimationFrame(progressTick);
-};
-progressTick();
-
+let markFirstFrame;
+const firstFrameReady = new Promise((resolve) => { markFirstFrame = resolve; });
+reportLoading(30, "正在布置家具与装饰…");
+const propsReady = new Promise((resolve) => {
+  if (!visualAssetsQueued) {
+    resolve();
+    return;
+  }
+  // 模型与海报可在后台继续加载。不要因个别摆件过慢而卡住入口。
+  const finish = () => {
+    clearTimeout(timeout);
+    visualAssets.onLoad = undefined;
+    visualAssets.onProgress = undefined;
+    resolve();
+  };
+  const timeout = setTimeout(finish, 2800);
+  visualAssets.onLoad = finish;
+}).then(() => reportLoading(80, "正在准备作品集屏幕…"));
 const iframeReady = new Promise((resolve) => {
-  iframeEl.addEventListener("load", resolve, { once: true });
-  setTimeout(resolve, 3500);
+  const frame = iframeEl.contentDocument;
+  if (frame?.readyState === "complete" && frame.URL !== "about:blank") {
+    resolve();
+    return;
+  }
+  const finish = () => {
+    clearTimeout(timeout);
+    iframeEl.removeEventListener("load", finish);
+    resolve();
+  };
+  const timeout = setTimeout(finish, 3500);
+  iframeEl.addEventListener("load", finish, { once: true });
 });
-iframeReady.then(() => {
-  const wait = () => (firstFrame ? (assetsReady = true) : requestAnimationFrame(wait));
-  wait();
+
+Promise.all([propsReady, iframeReady]).then(() => {
+  reportLoading(94, "正在呈现小屋…");
+  return firstFrameReady;
+}).then(() => {
+  enterBtn.disabled = false;
+  reportLoading(100, "小屋已准备好。");
+  flashStatus("向下滚动进入屏幕,滚到顶再向上滚可退出;唱片机、台灯、墙上海报都可以点一点", 8000);
 });
 
 /* ---------- 渲染循环 ---------- */
-const tick = () => {
+let previousFrame = performance.now();
+const tick = (now) => {
   requestAnimationFrame(tick);
+  const dt = Math.min(Math.max(now - previousFrame, 0), 80) / 1000;
+  previousFrame = now;
 
-  zoomCur += (zoomTarget - zoomCur) * 0.065;
+  const previousZoom = zoomCur;
+  zoomCur = THREE.MathUtils.damp(zoomCur, zoomTarget, REDUCED_MOTION ? 21 : 5.4, dt);
   if (Math.abs(zoomTarget - zoomCur) < 0.0004) zoomCur = zoomTarget;
   if (mode === "room" && zoomTarget === 1 && zoomCur > 0.988) {
     zoomCur = 1;
@@ -1158,10 +1276,10 @@ const tick = () => {
   }
   setHiRes(mode === "screen" || zoomTarget > 0.45);
 
-  // 鼠标视差,随推近逐渐衰减
-  smooth.x += (mouse.x - smooth.x) * 0.05;
-  smooth.y += (mouse.y - smooth.y) * 0.05;
-  const sway = Math.max(0, 1 - zoomCur * 1.35);
+  // 鼠标视差,随推近逐渐衰减(reduced-motion 偏好下禁用)
+  smooth.x = Math.abs(mouse.x - smooth.x) < 0.003 ? mouse.x : THREE.MathUtils.damp(smooth.x, mouse.x, 4, dt);
+  smooth.y = Math.abs(mouse.y - smooth.y) < 0.003 ? mouse.y : THREE.MathUtils.damp(smooth.y, mouse.y, 4, dt);
+  const sway = REDUCED_MOTION ? 0 : Math.max(0, 1 - zoomCur * 1.35);
   homeP.set(
     CAM_HOME_POS.x + smooth.x * 0.28 * sway,
     CAM_HOME_POS.y - smooth.y * 0.16 * sway,
@@ -1170,28 +1288,41 @@ const tick = () => {
   dockP.set(SCREEN_CENTER.x, SCREEN_CENTER.y, SCREEN_CENTER.z + screenDockDistance());
 
   const k = easeInOut(zoomCur);
-  camera.position.lerpVectors(homeP, dockP, k);
+  homeP.lerp(dockP, k);
+  needsRender ||= previousZoom !== zoomCur || camera.position.distanceToSquared(homeP) > 0.00000004;
+  camera.position.copy(homeP);
   target.lerpVectors(CAM_HOME_TARGET, SCREEN_CENTER, k);
   camera.lookAt(target);
 
   // 唱片机:播放时唱片旋转、音符上飘;屏幕模式下音量渐弱不抢注意力
   if (music.sound) {
-    music.vol += ((mode === "screen" ? 0.3 : 0.85) - music.vol) * 0.05;
-    music.sound.setVolume(music.vol);
+    const targetVolume = mode === "screen" ? 0.3 : 0.85;
+    if (Math.abs(targetVolume - music.vol) > 0.001) {
+      music.vol = THREE.MathUtils.damp(music.vol, targetVolume, 3.1, dt);
+      music.sound.setVolume(music.vol);
+    }
   }
   if (music.sound?.isPlaying) {
-    music.disc.rotation.y -= 0.045;
+    music.disc.rotation.y -= dt * 2.7;
     music.notes.forEach((sp, i) => {
-      const t = (sp.userData.t = (sp.userData.t + 0.0045) % 1);
+      const t = (sp.userData.t = (sp.userData.t + dt * 0.27) % 1);
       sp.position.set(-0.05 + Math.sin(t * 6 + i * 2.1) * 0.08, 0.15 + t * 0.55, 0);
       sp.material.opacity = Math.sin(Math.PI * t) * 0.9;
     });
+    needsRender = true;
   } else if (music.notes[0]?.material.opacity > 0) {
     music.notes.forEach((sp) => (sp.material.opacity = 0));
+    needsRender = true;
   }
 
-  renderer.render(scene, camera);
-  cssRenderer.render(scene, camera);
-  firstFrame = true;
+  if (needsRender) {
+    renderer.render(scene, camera);
+    cssRenderer.render(scene, camera);
+    needsRender = false;
+    if (markFirstFrame) {
+      markFirstFrame();
+      markFirstFrame = null;
+    }
+  }
 };
 requestAnimationFrame(tick);

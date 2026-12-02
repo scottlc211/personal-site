@@ -1,0 +1,5 @@
+# 部署后把下方 Sitemap 的域名换成你自己的
+User-agent: *
+Allow: /
+
+Sitemap: https://your-domain.example/sitemap.xml

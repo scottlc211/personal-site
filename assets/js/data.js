@@ -37,6 +37,7 @@ window.SITE_DATA = {
   /* ---------- 个人项目 ----------
    * image: 项目截图路径(放到 assets/img/ 下),留空则显示渐变占位图
    * detail: 点击卡片弹窗里的详细介绍,可留空
+   * demo / repo: 在线体验、源码仓库链接,填了才会在详情弹窗里显示对应按钮
    */
   projects: {
     heading: "造过的轮子",
@@ -46,6 +47,8 @@ window.SITE_DATA = {
         desc: "一个可以文生图、图生图的网页工具，以及一套完整的电商产品图设计。",
         tags: ["gpt-image2", "AI生图", "商品工作台"],
         image: "",
+        demo: "",
+        repo: "",
         detail:
           "这里写项目的详细介绍:解决什么问题、核心功能、技术选型与踩过的坑。支持多段文字,用 \\n\\n 分段。",
       },
@@ -54,6 +57,8 @@ window.SITE_DATA = {
         desc: "一个用来展示个人项目与内容的个人网站。",
         tags: ["HTML", "CSS", "JavaScript", "Three.js"],
         image: "",
+        demo: "",
+        repo: "",
         detail:
           "灵感来自 3D 卧室风格的个人主页:入口是一个 Three.js 渲染的房间,显示器屏幕里嵌着真正的作品集页面。",
       },
@@ -136,6 +141,8 @@ window.SITE_DATA = {
    * music:       背景音乐,点击房间里五斗柜上的唱片机播放/暂停。
    *              src 放到 assets/media/ 下(推荐 mp3,浏览器需下载完才能播,建议 ≤5MB);
    *              title 是播放提示里显示的曲名,可留空。
+   *              多首歌改用 tracks 数组(会按需加载,播完自动下一首,双击唱片机切歌):
+   *              music: { tracks: [{ src: "assets/media/a.mp3", title: "A" }, ...] }
    */
   room: {
     posterImage: "assets/img/my-poster.jpg",
