@@ -1098,7 +1098,12 @@ addEventListener("resize", () => {
 /* ---------- 加载完成 ---------- */
 let markFirstFrame;
 let introStarted;
-const introDuration = 900;
+const introDuration = 1280;
+// 开场短片和资源并行加载，在遮罩真正揭开时才开始移动镜头。
+window.addEventListener("room:reveal", () => {
+  introStarted = performance.now();
+  flashStatus("向下滚动进入屏幕,滚到顶再向上滚可退出;唱片机、台灯、墙上海报都可以点一点", 8000);
+}, { once: true });
 const firstFrameReady = new Promise((resolve) => { markFirstFrame = resolve; });
 reportLoading(30, "正在布置家具与装饰…");
 const propsReady = new Promise((resolve) => {
@@ -1135,9 +1140,7 @@ Promise.all([propsReady, iframeReady]).then(() => {
   reportLoading(94, "正在呈现小屋…");
   return firstFrameReady;
 }).then(() => {
-  introStarted = performance.now();
   reportLoading(100, "小屋已准备好。");
-  flashStatus("向下滚动进入屏幕,滚到顶再向上滚可退出;唱片机、台灯、墙上海报都可以点一点", 8000);
 });
 
 /* ---------- 渲染循环 ---------- */
@@ -1160,7 +1163,7 @@ const tick = (now) => {
   smooth.x = Math.abs(mouse.x - smooth.x) < 0.003 ? mouse.x : THREE.MathUtils.damp(smooth.x, mouse.x, 4, dt);
   smooth.y = Math.abs(mouse.y - smooth.y) < 0.003 ? mouse.y : THREE.MathUtils.damp(smooth.y, mouse.y, 4, dt);
   const sway = REDUCED_MOTION ? 0 : Math.max(0, 1 - zoomCur * 1.35);
-  const introProgress = REDUCED_MOTION ? 1 : THREE.MathUtils.clamp((now - (introStarted ?? now)) / introDuration, 0, 1);
+  const introProgress = motionPreference.matches ? 1 : THREE.MathUtils.clamp((now - (introStarted ?? now)) / introDuration, 0, 1);
   const entryWeight = (1 - THREE.MathUtils.smoothstep(introProgress, 0, 1)) * (1 - zoomCur);
   homeP.set(
     CAM_HOME_POS.x + smooth.x * 0.28 * sway,

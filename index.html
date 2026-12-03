@@ -17,7 +17,13 @@
         var isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
         if (isMobileUA || Math.min(window.innerWidth, window.innerHeight) < 620) {
           location.replace("site.html");
+          return;
         }
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        var replay = new URLSearchParams(location.search).has("boot");
+        var seen = false;
+        try { seen = sessionStorage.getItem("room-boot-seen") === "1"; } catch {}
+        if (replay || !seen) document.documentElement.classList.add("room-booting");
       })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,8 +33,10 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Playfair+Display:wght@600;700&family=Space+Grotesk:wght@500;700&display=swap"
     >
+    <link rel="preload" as="image" href="assets/img/room-loader-sunset.webp" media="(min-width: 620px) and (min-height: 620px)">
     <link rel="stylesheet" href="assets/css/room.css">
-    <noscript><style>.room-loader__progress { display: none; }</style></noscript>
+    <link rel="stylesheet" href="assets/css/room-boot.css">
+    <noscript><style>.room-loader__layout h1, .room-loader__progress { display: none; }</style></noscript>
     <!-- 访客统计(vercount,免费开源;本地预览显示 --,部署后自动生效) -->
     <script defer src="https://events.vercount.one/js"></script>
     <script type="importmap">
@@ -45,22 +53,36 @@
 
     <main class="room-shell" aria-label="3D 小屋入口">
       <section class="room-loader" data-loader aria-labelledby="room-loader-title">
-        <div class="room-loader__layout">
-          <div class="room-loader__content">
-            <h1 id="room-loader-title">我的小屋</h1>
-            <div class="room-loader__progress">
-              <div class="room-loader__status">
-                <p data-loader-status role="status">正在启动 3D 场景…</p>
-                <span data-loader-percent aria-hidden="true"></span>
-              </div>
-              <progress data-loader-bar max="100" aria-label="小屋加载进度"></progress>
-            </div>
-            <div class="room-loader__actions">
-              <a class="room-loader__skip" href="site.html">直接查看作品集 <span aria-hidden="true">→</span></a>
-              <button type="button" class="room-loader__retry" data-loader-retry hidden>重新加载</button>
-            </div>
-            <noscript><p class="room-loader__notice">启用 JavaScript 后即可打开 3D 小屋。</p></noscript>
+        <div class="room-boot" data-room-boot>
+          <canvas class="room-boot__canvas" aria-hidden="true"></canvas>
+          <div class="room-boot__wordmark" aria-hidden="true">
+            <p class="room-boot__title"><span>我</span><span>的</span><span>小</span><span>屋</span></p>
+            <span class="room-boot__subtitle">武昌江景</span>
           </div>
+          <button class="room-boot__skip" type="button" data-skip-boot>跳过开场 <span aria-hidden="true">→</span></button>
+        </div>
+        <div class="room-loader__scene" aria-hidden="true">
+          <span class="room-loader__halo"></span>
+          <span class="room-loader__comet"></span>
+          <span class="room-loader__comet room-loader__comet--echo"></span>
+        </div>
+        <div class="room-loader__layout">
+          <h1 id="room-loader-title">我的小屋</h1>
+          <div class="room-loader__progress">
+            <div class="room-loader__meter" data-loader-meter>
+              <progress data-loader-bar max="100" aria-label="小屋加载进度"></progress>
+              <div class="room-loader__track" aria-hidden="true">
+                <div class="room-loader__fill"></div>
+              </div>
+              <span class="room-loader__percent" data-loader-percent aria-hidden="true"></span>
+            </div>
+            <p class="room-loader__status" data-loader-status role="status">正在启动 3D 场景…</p>
+          </div>
+          <div class="room-loader__actions">
+            <a class="room-loader__skip" href="site.html">直接查看作品集 <span aria-hidden="true">→</span></a>
+            <button type="button" class="room-loader__retry" data-loader-retry hidden>重新加载</button>
+          </div>
+          <noscript><p class="room-loader__notice">启用 JavaScript 后即可打开 3D 小屋。</p></noscript>
         </div>
       </section>
 
@@ -107,6 +129,6 @@
     </main>
 
     <script src="assets/js/data.js"></script>
-    <script src="assets/js/room-loader.js"></script>
+    <script src="assets/js/room-loader.js" onerror="document.documentElement.classList.remove('room-booting')"></script>
   </body>
 </html>
